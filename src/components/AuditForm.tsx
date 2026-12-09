@@ -1,7 +1,7 @@
 "use client";
 
 import type { FormEvent, KeyboardEvent } from "react";
-import { Loader2, Play, Sparkles } from "lucide-react";
+import { Code2, Globe, Loader2, Play, RotateCcw, Sparkles } from "lucide-react";
 import {
   MAX_CODE_LENGTH,
   SUPPORTED_LANGUAGES,
@@ -10,18 +10,23 @@ import {
   type SupportedTestFramework,
 } from "@/lib/schemas";
 
+export type AuditInputMode = "code" | "url";
+
 export interface AuditFormProps {
+  inputMode: AuditInputMode;
   code: string;
   githubUrl: string;
   language: SupportedLanguage;
   testFramework: SupportedTestFramework;
   isLoading: boolean;
   validationError: string | null;
+  onInputModeChange: (mode: AuditInputMode) => void;
   onCodeChange: (value: string) => void;
   onGithubUrlChange: (value: string) => void;
   onLanguageChange: (value: SupportedLanguage) => void;
   onTestFrameworkChange: (value: SupportedTestFramework) => void;
   onLoadSample: () => void;
+  onClear: () => void;
   onClearError: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }
@@ -41,21 +46,24 @@ const FRAMEWORK_LABELS: Record<SupportedTestFramework, string> = {
 };
 
 /**
- * Accessible code input panel supporting pasted snippets, raw GitHub URLs,
- * language/test framework selection, and one-click sample loading.
+ * Modern, focused code input panel with a segmented Paste Code / GitHub Raw URL
+ * toggle, monospace editor toolbar, and bottom action bar.
  */
 export function AuditForm({
+  inputMode,
   code,
   githubUrl,
   language,
   testFramework,
   isLoading,
   validationError,
+  onInputModeChange,
   onCodeChange,
   onGithubUrlChange,
   onLanguageChange,
   onTestFrameworkChange,
   onLoadSample,
+  onClear,
   onClearError,
   onSubmit,
 }: AuditFormProps) {
@@ -68,175 +76,230 @@ export function AuditForm({
   return (
     <section
       aria-labelledby="audit-input-heading"
-      className="rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-lg"
+      className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur"
     >
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2
-            id="audit-input-heading"
-            className="text-lg font-semibold text-slate-100"
-          >
-            Source Code Input
-          </h2>
-          <p className="mt-1 text-sm text-slate-300">
-            Paste code or provide a raw GitHub file URL to scan.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onLoadSample}
-          disabled={isLoading}
-          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber-400/60 bg-amber-500/15 px-3.5 py-2 text-sm font-medium text-amber-200 transition-colors hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h2
+          id="audit-input-heading"
+          className="text-sm font-semibold uppercase tracking-wider text-slate-200"
         >
-          <Sparkles className="h-4 w-4" aria-hidden="true" />
-          Load Vulnerable Sample
-        </button>
+          Source Input
+        </h2>
+
+        <div
+          role="group"
+          aria-label="Source input mode"
+          className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1"
+        >
+          <button
+            type="button"
+            aria-pressed={inputMode === "code"}
+            onClick={() => onInputModeChange("code")}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+              inputMode === "code"
+                ? "bg-slate-800 text-slate-100 shadow-sm"
+                : "text-slate-300 hover:text-slate-100"
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Paste Code
+          </button>
+          <button
+            type="button"
+            aria-pressed={inputMode === "url"}
+            onClick={() => onInputModeChange("url")}
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+              inputMode === "url"
+                ? "bg-slate-800 text-slate-100 shadow-sm"
+                : "text-slate-300 hover:text-slate-100"
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+            GitHub Raw URL
+          </button>
+        </div>
       </div>
 
       <form
         onSubmit={onSubmit}
         onKeyDown={handleKeyDown}
         noValidate
-        className="space-y-5"
+        className="space-y-4"
       >
-        <div>
-          <div className="mb-1.5 flex items-baseline justify-between gap-2">
-            <label
-              htmlFor="audit-code"
-              className="block text-sm font-medium text-slate-100"
-            >
-              Code Snippet
-            </label>
-            <span
-              id="code-char-count"
-              aria-live="off"
-              className="text-xs text-slate-300"
-            >
-              {code.length.toLocaleString()} / {MAX_CODE_LENGTH.toLocaleString()}{" "}
-              chars
-            </span>
-          </div>
-          <p id="code-help" className="mb-2 text-xs text-slate-300">
-            Enter 10 to {MAX_CODE_LENGTH.toLocaleString()} characters, or leave
-            blank when importing from a raw GitHub URL.
-          </p>
-          <textarea
-            id="audit-code"
-            name="code"
-            rows={12}
-            value={code}
-            onChange={(event) => onCodeChange(event.target.value)}
-            aria-describedby="code-help code-char-count"
-            aria-invalid={Boolean(validationError) && !githubUrl.trim()}
-            maxLength={MAX_CODE_LENGTH}
-            placeholder="// Paste TypeScript, JavaScript, Python, or HTML here..."
-            className="w-full rounded-lg border border-slate-600 bg-slate-950 px-3.5 py-3 font-mono text-sm leading-relaxed text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-          />
-        </div>
+        <div className="overflow-hidden rounded-lg border border-slate-800 bg-slate-950/90">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/60 px-3.5 py-2">
+            {inputMode === "code" ? (
+              <label
+                htmlFor="audit-code"
+                className="text-xs font-medium text-slate-200"
+              >
+                Code Snippet
+              </label>
+            ) : (
+              <label
+                htmlFor="github-url"
+                className="text-xs font-medium text-slate-200"
+              >
+                Raw GitHub URL
+              </label>
+            )}
 
-        <div>
-          <label
-            htmlFor="github-url"
-            className="mb-1.5 block text-sm font-medium text-slate-100"
-          >
-            Raw GitHub URL (optional)
-          </label>
-          <p id="github-url-help" className="mb-2 text-xs text-slate-300">
-            Must start with{" "}
-            <code className="rounded bg-slate-800 px-1 py-0.5 text-sky-300">
-              https://raw.githubusercontent.com/
-            </code>
-          </p>
-          <input
-            id="github-url"
-            name="githubUrl"
-            type="url"
-            value={githubUrl}
-            onChange={(event) => onGithubUrlChange(event.target.value)}
-            aria-describedby="github-url-help"
-            placeholder="https://raw.githubusercontent.com/owner/repo/main/src/app.ts"
-            className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-          />
-        </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {inputMode === "code" ? (
+                <span
+                  id="code-char-count"
+                  aria-live="off"
+                  className="text-xs tabular-nums text-slate-300"
+                >
+                  {code.length.toLocaleString()} /{" "}
+                  {MAX_CODE_LENGTH.toLocaleString()}
+                </span>
+              ) : null}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div>
-            <label
-              htmlFor="audit-language"
-              className="mb-1.5 block text-sm font-medium text-slate-100"
-            >
-              Language
-            </label>
-            <select
-              id="audit-language"
-              name="language"
-              value={language}
-              onChange={(event) =>
-                onLanguageChange(event.target.value as SupportedLanguage)
-              }
-              className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-            >
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <option key={lang} value={lang}>
-                  {LANGUAGE_LABELS[lang]}
-                </option>
-              ))}
-            </select>
+              <button
+                type="button"
+                onClick={onLoadSample}
+                disabled={isLoading}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-md border border-amber-400/50 bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-500/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                Load Vulnerable Sample
+              </button>
+
+              <button
+                type="button"
+                onClick={onClear}
+                disabled={isLoading}
+                className="inline-flex min-h-8 items-center gap-1 rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                Clear
+              </button>
+            </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="test-framework"
-              className="mb-1.5 block text-sm font-medium text-slate-100"
-            >
-              Test Framework
-            </label>
-            <select
-              id="test-framework"
-              name="testFramework"
-              value={testFramework}
-              onChange={(event) =>
-                onTestFrameworkChange(
-                  event.target.value as SupportedTestFramework
-                )
-              }
-              className="min-h-11 w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2.5 text-sm text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-            >
-              {SUPPORTED_TEST_FRAMEWORKS.map((framework) => (
-                <option key={framework} value={framework}>
-                  {FRAMEWORK_LABELS[framework]}
-                </option>
-              ))}
-            </select>
-          </div>
+          {inputMode === "code" ? (
+            <div className="p-3">
+              <textarea
+                id="audit-code"
+                name="code"
+                rows={13}
+                value={code}
+                onChange={(event) => onCodeChange(event.target.value)}
+                aria-describedby="code-help code-char-count"
+                aria-invalid={Boolean(validationError)}
+                maxLength={MAX_CODE_LENGTH}
+                placeholder="// Paste TypeScript, JavaScript, Python, or HTML (10–15,000 chars)..."
+                className="w-full resize-y bg-transparent font-mono text-sm leading-relaxed text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              />
+              <p id="code-help" className="mt-1.5 text-xs text-slate-300">
+                Code is wrapped as untrusted data and never stored.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2 p-3.5">
+              <input
+                id="github-url"
+                name="githubUrl"
+                type="url"
+                value={githubUrl}
+                onChange={(event) => onGithubUrlChange(event.target.value)}
+                aria-describedby="github-url-help"
+                aria-invalid={Boolean(validationError)}
+                placeholder="https://raw.githubusercontent.com/owner/repo/main/src/app.ts"
+                className="min-h-11 w-full rounded-md border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              />
+              <p id="github-url-help" className="text-xs text-slate-300">
+                SSRF-protected: only{" "}
+                <code className="rounded bg-slate-800 px-1 py-0.5 text-sky-300">
+                  https://raw.githubusercontent.com/
+                </code>{" "}
+                URLs are allowed (5s timeout, 15,000-char limit).
+              </p>
+            </div>
+          )}
         </div>
 
         {validationError ? (
           <div
             role="alert"
-            className="rounded-lg border border-rose-500/70 bg-rose-950/60 px-4 py-3 text-sm text-rose-100"
+            className="rounded-lg border border-rose-500/70 bg-rose-950/60 px-3.5 py-2.5 text-sm text-rose-100"
           >
             {validationError}
           </div>
         ) : null}
 
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-5 py-3 text-base font-semibold text-white transition-colors hover:bg-sky-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:cursor-not-allowed disabled:bg-sky-800 disabled:text-slate-200"
-        >
-          {isLoading ? (
-            <>
-              <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-              Auditing Code...
-            </>
-          ) : (
-            <>
-              <Play className="h-5 w-5" aria-hidden="true" />
-              Audit Code
-            </>
-          )}
-        </button>
+        <div className="flex flex-col gap-3 border-t border-slate-800 pt-4 sm:flex-row sm:items-end">
+          <div className="grid flex-1 grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="audit-language"
+                className="mb-1 block text-xs font-medium text-slate-200"
+              >
+                Language
+              </label>
+              <select
+                id="audit-language"
+                name="language"
+                value={language}
+                onChange={(event) =>
+                  onLanguageChange(event.target.value as SupportedLanguage)
+                }
+                className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option key={lang} value={lang}>
+                    {LANGUAGE_LABELS[lang]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="test-framework"
+                className="mb-1 block text-xs font-medium text-slate-200"
+              >
+                Test Framework
+              </label>
+              <select
+                id="test-framework"
+                name="testFramework"
+                value={testFramework}
+                onChange={(event) =>
+                  onTestFrameworkChange(
+                    event.target.value as SupportedTestFramework
+                  )
+                }
+                className="min-h-11 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              >
+                {SUPPORTED_TEST_FRAMEWORKS.map((framework) => (
+                  <option key={framework} value={framework}>
+                    {FRAMEWORK_LABELS[framework]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-sky-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-sky-500/20 transition-colors hover:bg-sky-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-300 disabled:cursor-not-allowed disabled:bg-sky-800 disabled:text-slate-200"
+          >
+            {isLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Auditing...
+              </>
+            ) : (
+              <>
+                <Play className="h-4 w-4" aria-hidden="true" />
+                Audit Code
+              </>
+            )}
+          </button>
+        </div>
       </form>
     </section>
   );

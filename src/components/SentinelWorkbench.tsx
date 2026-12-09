@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { AuditForm } from "@/components/AuditForm";
+import { AuditForm, type AuditInputMode } from "@/components/AuditForm";
 import { AuditResults } from "@/components/AuditResults";
 import {
   VULNERABLE_SAMPLE_CODE,
@@ -20,10 +20,11 @@ interface ApiErrorPayload {
 }
 
 /**
- * Interactive SentinelDev workbench coordinating the code input form,
- * client-side Zod preflight checks, `/api/audit` calls, and results view.
+ * Interactive SentinelDev workbench coordinating the segmented input panel,
+ * client-side Zod preflight checks, `/api/audit` calls, and tabbed results.
  */
 export function SentinelWorkbench() {
+  const [inputMode, setInputMode] = useState<AuditInputMode>("code");
   const [code, setCode] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
   const [language, setLanguage] = useState<SupportedLanguage>("auto");
@@ -34,10 +35,25 @@ export function SentinelWorkbench() {
   const [apiError, setApiError] = useState<string | null>(null);
   const [result, setResult] = useState<AuditResponse | null>(null);
 
+  function handleInputModeChange(mode: AuditInputMode) {
+    setInputMode(mode);
+    setValidationError(null);
+  }
+
   function handleLoadSample() {
+    setInputMode("code");
     setCode(VULNERABLE_SAMPLE_CODE);
-    setGithubUrl("");
     setLanguage(VULNERABLE_SAMPLE_LANGUAGE);
+    setValidationError(null);
+    setApiError(null);
+  }
+
+  function handleClear() {
+    if (inputMode === "code") {
+      setCode("");
+    } else {
+      setGithubUrl("");
+    }
     setValidationError(null);
     setApiError(null);
   }
@@ -47,12 +63,12 @@ export function SentinelWorkbench() {
     setValidationError(null);
     setApiError(null);
 
-    const parsedRequest = AuditRequestSchema.safeParse({
-      code,
-      githubUrl,
-      language,
-      testFramework,
-    });
+    const requestCandidate =
+      inputMode === "code"
+        ? { code, language, testFramework }
+        : { githubUrl, language, testFramework };
+
+    const parsedRequest = AuditRequestSchema.safeParse(requestCandidate);
 
     if (!parsedRequest.success) {
       const firstIssue = parsedRequest.error.issues[0];
@@ -100,15 +116,17 @@ export function SentinelWorkbench() {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
       <div className="lg:col-span-5">
         <AuditForm
+          inputMode={inputMode}
           code={code}
           githubUrl={githubUrl}
           language={language}
           testFramework={testFramework}
           isLoading={isLoading}
           validationError={validationError}
+          onInputModeChange={handleInputModeChange}
           onCodeChange={(value) => {
             setCode(value);
             if (validationError) setValidationError(null);
@@ -120,6 +138,7 @@ export function SentinelWorkbench() {
           onLanguageChange={setLanguage}
           onTestFrameworkChange={setTestFramework}
           onLoadSample={handleLoadSample}
+          onClear={handleClear}
           onClearError={() => setValidationError(null)}
           onSubmit={handleSubmit}
         />

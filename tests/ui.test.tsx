@@ -42,7 +42,7 @@ describe("SentinelDev UI", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders accessible form labels, controls, and polite live results region", () => {
+  it("renders accessible controls, capability pills, segmented input toggle, and polite results region", () => {
     render(<Home />);
 
     expect(
@@ -51,13 +51,29 @@ describe("SentinelDev UI", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "SentinelDev" })
     ).toBeInTheDocument();
+    expect(screen.getByText("OWASP Security")).toBeInTheDocument();
+    expect(screen.getByText("WCAG 2.1 AA")).toBeInTheDocument();
+    expect(screen.getByText("Auto-Patched & Tested")).toBeInTheDocument();
+
+    // Default mode is Paste Code
     expect(screen.getByLabelText(/code snippet/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/raw github url/i)).not.toBeInTheDocument();
+
+    // Switch to GitHub Raw URL mode
+    fireEvent.click(screen.getByRole("button", { name: /github raw url/i }));
     expect(screen.getByLabelText(/raw github url/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/code snippet/i)).not.toBeInTheDocument();
+
+    // Switch back to Paste Code mode
+    fireEvent.click(screen.getByRole("button", { name: /paste code/i }));
+    expect(screen.getByLabelText(/code snippet/i)).toBeInTheDocument();
+
     expect(screen.getByLabelText(/language/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/test framework/i)).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /load vulnerable sample/i })
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /clear/i })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /audit code/i })
     ).toBeInTheDocument();
@@ -67,12 +83,17 @@ describe("SentinelDev UI", () => {
     });
     const resultsSection = resultsHeading.closest("section");
     expect(resultsSection).toHaveAttribute("aria-live", "polite");
+    expect(
+      screen.getByText(/run an audit in three quick steps/i)
+    ).toBeInTheDocument();
   });
 
-  it("populates the code textarea when Load Vulnerable Sample is clicked", () => {
+  it("populates and clears the code textarea using toolbar buttons", () => {
     render(<Home />);
 
-    const textarea = screen.getByLabelText(/code snippet/i) as HTMLTextAreaElement;
+    const textarea = screen.getByLabelText(
+      /code snippet/i
+    ) as HTMLTextAreaElement;
     const languageSelect = screen.getByLabelText(
       /language/i
     ) as HTMLSelectElement;
@@ -85,9 +106,12 @@ describe("SentinelDev UI", () => {
 
     expect(textarea.value).toBe(VULNERABLE_SAMPLE_CODE);
     expect(languageSelect.value).toBe("html");
+
+    fireEvent.click(screen.getByRole("button", { name: /clear/i }));
+    expect(textarea.value).toBe("");
   });
 
-  it("submits code, renders mocked audit results, and copies unit tests", async () => {
+  it("submits code, switches accessible result tabs, copies patched code & tests, and downloads report", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(JSON.stringify(MOCK_AUDIT_RESULT), {
         status: 200,
@@ -117,7 +141,16 @@ describe("SentinelDev UI", () => {
       "/api/audit",
       expect.objectContaining({ method: "POST" })
     );
+    expect(screen.getByText("1 Security")).toBeInTheDocument();
+    expect(screen.getByText("1 Accessibility")).toBeInTheDocument();
     expect(screen.getByText(MOCK_AUDIT_RESULT.summary)).toBeInTheDocument();
+
+    // Findings tab active by default
+    const findingsTab = screen.getByRole("tab", { name: "Findings" });
+    const patchedTab = screen.getByRole("tab", { name: "Patched Code" });
+    const testsTab = screen.getByRole("tab", { name: "Unit Tests" });
+
+    expect(findingsTab).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByText("DOM-Based Cross-Site Scripting (XSS)")
     ).toBeInTheDocument();
@@ -126,13 +159,11 @@ describe("SentinelDev UI", () => {
     expect(
       screen.getByText("WCAG 4.1.2 Name, Role, Value")
     ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: /fixed \/ patched code/i })
-    ).toBeInTheDocument();
+
+    // Keyboard ArrowRight switches to Patched Code tab
+    fireEvent.keyDown(findingsTab, { key: "ArrowRight" });
+    expect(patchedTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText(MOCK_AUDIT_RESULT.patchedCode)).toBeInTheDocument();
-    expect(
-      screen.getByText(/vitest • tests\/profile\.test\.ts/i)
-    ).toBeInTheDocument();
 
     const copyPatchedButton = screen.getByRole("button", {
       name: "Copy patched code",
@@ -141,17 +172,26 @@ describe("SentinelDev UI", () => {
 
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledWith(MOCK_AUDIT_RESULT.patchedCode);
+      expect(copyPatchedButton).toHaveTextContent("Copied!");
     });
 
-    const copyButton = screen.getByRole("button", {
+    // Click Unit Tests tab
+    fireEvent.click(testsTab);
+    expect(testsTab).toHaveAttribute("aria-selected", "true");
+    expect(
+      screen.getByText(/vitest • tests\/profile\.test\.ts/i)
+    ).toBeInTheDocument();
+
+    const copyTestsButton = screen.getByRole("button", {
       name: "Copy generated unit tests",
     });
-    fireEvent.click(copyButton);
+    fireEvent.click(copyTestsButton);
 
     await waitFor(() => {
       expect(writeTextMock).toHaveBeenCalledWith(
         MOCK_AUDIT_RESULT.unitTests.code
       );
+      expect(copyTestsButton).toHaveTextContent("Copied!");
     });
 
     const createObjectUrlSpy = vi
@@ -164,10 +204,9 @@ describe("SentinelDev UI", () => {
       .spyOn(HTMLAnchorElement.prototype, "click")
       .mockImplementation(() => undefined);
 
-    const downloadButton = screen.getByRole("button", {
-      name: /download report \(\.md\)/i,
-    });
-    fireEvent.click(downloadButton);
+    fireEvent.click(
+      screen.getByRole("button", { name: /download report \(\.md\)/i })
+    );
 
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
