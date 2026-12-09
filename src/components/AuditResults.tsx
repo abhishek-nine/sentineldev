@@ -11,6 +11,7 @@ import {
   FileCode2,
   ShieldAlert,
   ShieldCheck,
+  Wrench,
 } from "lucide-react";
 import { formatAuditReportMarkdown } from "@/lib/report";
 import type {
@@ -63,19 +64,23 @@ function getScoreLabel(score: number): string {
  * WCAG AA accessibility findings, and copyable generated unit tests.
  */
 export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
-  const [copied, setCopied] = useState(false);
+  const [copiedTarget, setCopiedTarget] = useState<"tests" | "patched" | null>(
+    null
+  );
 
-  async function handleCopyTests() {
-    if (!result?.unitTests.code) {
+  async function handleCopyText(text: string, target: "tests" | "patched") {
+    if (!text) {
       return;
     }
 
     try {
-      await navigator.clipboard.writeText(result.unitTests.code);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(text);
+      setCopiedTarget(target);
+      setTimeout(() => {
+        setCopiedTarget((current) => (current === target ? null : current));
+      }, 2000);
     } catch {
-      setCopied(false);
+      setCopiedTarget(null);
     }
   }
 
@@ -214,7 +219,12 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
                       <span className="font-semibold text-slate-100">
                         {issue.title}
                       </span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {issue.cweId ? (
+                          <span className="rounded border border-violet-400/60 bg-violet-950/70 px-2 py-0.5 text-xs font-semibold text-violet-100">
+                            {issue.cweId}
+                          </span>
+                        ) : null}
                         <span className="rounded border border-slate-600 bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-200">
                           {issue.line !== null
                             ? `Line ${issue.line}`
@@ -288,6 +298,42 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
           <div>
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h3 className="flex items-center gap-2 text-base font-semibold text-slate-100">
+                <Wrench
+                  className="h-5 w-5 text-emerald-300"
+                  aria-hidden="true"
+                />
+                Fixed / Patched Code
+              </h3>
+              <button
+                type="button"
+                onClick={() => handleCopyText(result.patchedCode, "patched")}
+                aria-label="Copy patched code"
+                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+              >
+                {copiedTarget === "patched" ? (
+                  <>
+                    <Check
+                      className="h-4 w-4 text-emerald-300"
+                      aria-hidden="true"
+                    />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                    Copy
+                  </>
+                )}
+              </button>
+            </div>
+            <pre className="overflow-x-auto rounded-lg border border-slate-700 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
+              <code>{result.patchedCode}</code>
+            </pre>
+          </div>
+
+          <div>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-base font-semibold text-slate-100">
                 <FileCode2
                   className="h-5 w-5 text-indigo-300"
                   aria-hidden="true"
@@ -300,11 +346,11 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
                 </span>
                 <button
                   type="button"
-                  onClick={handleCopyTests}
+                  onClick={() => handleCopyText(result.unitTests.code, "tests")}
                   aria-label="Copy generated unit tests"
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
                 >
-                  {copied ? (
+                  {copiedTarget === "tests" ? (
                     <>
                       <Check
                         className="h-4 w-4 text-emerald-300"

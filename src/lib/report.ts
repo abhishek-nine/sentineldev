@@ -22,8 +22,9 @@ export function formatAuditReportMarkdown(result: AuditResponse): string {
   } else {
     for (const issue of result.securityIssues) {
       const location = issue.line !== null ? `Line ${issue.line}` : "General";
+      const cweLabel = issue.cweId ? ` • ${issue.cweId}` : "";
       lines.push(
-        `### [${issue.severity.toUpperCase()}] ${issue.title} (${location})`,
+        `### [${issue.severity.toUpperCase()}${cweLabel}] ${issue.title} (${location})`,
         "",
         issue.description,
         "",
@@ -48,6 +49,17 @@ export function formatAuditReportMarkdown(result: AuditResponse): string {
         ""
       );
     }
+  }
+
+  if (result.patchedCode.trim().length > 0) {
+    lines.push(
+      "## Fixed / Patched Code",
+      "",
+      "```",
+      result.patchedCode,
+      "```",
+      ""
+    );
   }
 
   lines.push(

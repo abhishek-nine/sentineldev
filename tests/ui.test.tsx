@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import Home from "@/app/page";
+import { formatAuditReportMarkdown } from "@/lib/report";
 import { VULNERABLE_SAMPLE_CODE } from "@/lib/sample-code";
 
 const MOCK_AUDIT_RESULT = {
@@ -10,6 +11,7 @@ const MOCK_AUDIT_RESULT = {
   securityIssues: [
     {
       severity: "critical" as const,
+      cweId: "CWE-79",
       line: 14,
       title: "DOM-Based Cross-Site Scripting (XSS)",
       description:
@@ -25,6 +27,8 @@ const MOCK_AUDIT_RESULT = {
       fix: 'Add aria-label="Delete profile" and aria-hidden="true" on the SVG.',
     },
   ],
+  patchedCode:
+    '<button id="delete-btn" type="button" aria-label="Delete profile">Delete</button>',
   unitTests: {
     framework: "vitest",
     filename: "tests/profile.test.ts",
@@ -92,7 +96,7 @@ describe("SentinelDev UI", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const writeTextMock = vi.fn().mockResolvedValueOnce(undefined);
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       value: { writeText: writeTextMock },
       configurable: true,
@@ -117,13 +121,27 @@ describe("SentinelDev UI", () => {
     expect(
       screen.getByText("DOM-Based Cross-Site Scripting (XSS)")
     ).toBeInTheDocument();
+    expect(screen.getByText("CWE-79")).toBeInTheDocument();
     expect(screen.getByText("Line 14")).toBeInTheDocument();
     expect(
       screen.getByText("WCAG 4.1.2 Name, Role, Value")
     ).toBeInTheDocument();
     expect(
+      screen.getByRole("heading", { name: /fixed \/ patched code/i })
+    ).toBeInTheDocument();
+    expect(screen.getByText(MOCK_AUDIT_RESULT.patchedCode)).toBeInTheDocument();
+    expect(
       screen.getByText(/vitest • tests\/profile\.test\.ts/i)
     ).toBeInTheDocument();
+
+    const copyPatchedButton = screen.getByRole("button", {
+      name: "Copy patched code",
+    });
+    fireEvent.click(copyPatchedButton);
+
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(MOCK_AUDIT_RESULT.patchedCode);
+    });
 
     const copyButton = screen.getByRole("button", {
       name: "Copy generated unit tests",
@@ -154,6 +172,11 @@ describe("SentinelDev UI", () => {
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(revokeObjectUrlSpy).toHaveBeenCalledWith("blob:sentineldev-report");
+
+    const reportMarkdown = formatAuditReportMarkdown(MOCK_AUDIT_RESULT);
+    expect(reportMarkdown).toContain("CWE-79");
+    expect(reportMarkdown).toContain("## Fixed / Patched Code");
+    expect(reportMarkdown).toContain(MOCK_AUDIT_RESULT.patchedCode);
   });
 
   it("shows a validation alert when submitting empty inputs", async () => {

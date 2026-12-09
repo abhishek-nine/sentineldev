@@ -103,6 +103,7 @@ export type AuditRequest = z.infer<typeof AuditRequestSchema>;
 
 export const SecurityIssueSchema = z.object({
   severity: z.enum(["critical", "high", "medium", "low"]),
+  cweId: z.string().min(1).optional(),
   line: z.number().int().min(0).nullable(),
   title: z.string().min(1),
   description: z.string().min(1),
@@ -130,6 +131,7 @@ export const AuditResponseSchema = z.object({
   overallScore: z.number().min(0).max(100),
   securityIssues: z.array(SecurityIssueSchema),
   accessibilityIssues: z.array(AccessibilityIssueSchema),
+  patchedCode: z.string(),
   unitTests: UnitTestSuiteSchema,
 });
 

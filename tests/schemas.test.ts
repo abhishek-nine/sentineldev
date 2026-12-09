@@ -126,6 +126,7 @@ describe("AuditResponseSchema", () => {
     securityIssues: [
       {
         severity: "critical",
+        cweId: "CWE-89",
         line: 14,
         title: "SQL Injection via string interpolation",
         description: "User input is concatenated directly into a SQL query.",
@@ -140,6 +141,8 @@ describe("AuditResponseSchema", () => {
         fix: 'Add aria-label="Close modal" to the <button>.',
       },
     ],
+    patchedCode:
+      'const rows = await db.query("SELECT * FROM users WHERE id = $1", [id]);',
     unitTests: {
       framework: "vitest",
       filename: "tests/query.test.ts",
@@ -152,17 +155,26 @@ describe("AuditResponseSchema", () => {
     expect(result.success).toBe(true);
   });
 
-  it("allows nullable line numbers in security issues", () => {
+  it("allows nullable line numbers and optional cweId in security issues", () => {
+    const { cweId: _omitted, ...issueWithoutCwe } =
+      validResponse.securityIssues[0];
     const result = AuditResponseSchema.safeParse({
       ...validResponse,
       securityIssues: [
         {
-          ...validResponse.securityIssues[0],
+          ...issueWithoutCwe,
           line: null,
         },
       ],
     });
     expect(result.success).toBe(true);
+  });
+
+  it("rejects responses missing patchedCode", () => {
+    const { patchedCode: _omitted, ...withoutPatchedCode } = validResponse;
+    expect(AuditResponseSchema.safeParse(withoutPatchedCode).success).toBe(
+      false
+    );
   });
 
   it("rejects scores outside 0-100 and invalid severities", () => {
