@@ -197,6 +197,41 @@ describe("POST /api/audit", () => {
     expect(mockGenerateContent).not.toHaveBeenCalled();
   });
 
+  it("returns 400 when raw GitHub file returns 404 or times out", async () => {
+    const notFoundFetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    vi.stubGlobal("fetch", notFoundFetch);
+
+    const notFoundResponse = await POST(
+      createJsonRequest({
+        githubUrl:
+          "https://raw.githubusercontent.com/example/repo/main/missing.ts",
+      })
+    );
+    expect(notFoundResponse.status).toBe(400);
+    expect(((await notFoundResponse.json()) as { error: string }).error).toMatch(
+      /HTTP 404/
+    );
+
+    const abortError = new Error("Aborted");
+    abortError.name = "AbortError";
+    const timeoutFetch = vi.fn().mockRejectedValueOnce(abortError);
+    vi.stubGlobal("fetch", timeoutFetch);
+
+    const timeoutResponse = await POST(
+      createJsonRequest({
+        githubUrl:
+          "https://raw.githubusercontent.com/example/repo/main/slow.ts",
+      })
+    );
+    expect(timeoutResponse.status).toBe(400);
+    expect(((await timeoutResponse.json()) as { error: string }).error).toMatch(
+      /timed out/i
+    );
+    expect(mockGenerateContent).not.toHaveBeenCalled();
+  });
+
   it("returns 500 when GEMINI_API_KEY is missing", async () => {
     delete process.env.GEMINI_API_KEY;
 

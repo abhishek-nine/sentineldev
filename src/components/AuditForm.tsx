@@ -205,7 +205,11 @@ export function AuditForm({
                 rows={13}
                 value={code}
                 onChange={(event) => onCodeChange(event.target.value)}
-                aria-describedby="code-help code-char-count"
+                aria-describedby={
+                  validationError
+                    ? "code-help code-char-count audit-validation-error"
+                    : "code-help code-char-count"
+                }
                 aria-invalid={Boolean(validationError)}
                 maxLength={MAX_CODE_LENGTH}
                 placeholder="// Paste TypeScript, JavaScript, Python, or HTML (10–15,000 chars)..."
@@ -224,7 +228,11 @@ export function AuditForm({
                   type="url"
                   value={githubUrl}
                   onChange={(event) => onGithubUrlChange(event.target.value)}
-                  aria-describedby="github-url-help"
+                  aria-describedby={
+                    validationError
+                      ? "github-url-help audit-validation-error"
+                      : "github-url-help"
+                  }
                   aria-invalid={Boolean(validationError)}
                   placeholder="https://github.com/owner/repo"
                   className="min-h-11 flex-1 rounded-md border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
@@ -307,6 +315,7 @@ export function AuditForm({
 
         {validationError ? (
           <div
+            id="audit-validation-error"
             role="alert"
             className="rounded-lg border border-rose-500/70 bg-rose-950/60 px-3.5 py-2.5 text-sm text-rose-100"
           >

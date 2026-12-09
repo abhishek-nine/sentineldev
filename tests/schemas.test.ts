@@ -4,6 +4,7 @@ import {
   AuditResponseSchema,
   MAX_CODE_LENGTH,
   MIN_CODE_LENGTH,
+  inferLanguageFromFilename,
   isSafeRawGithubUrl,
 } from "@/lib/schemas";
 
@@ -195,5 +196,18 @@ describe("AuditResponseSchema", () => {
         ],
       }).success
     ).toBe(false);
+  });
+});
+
+describe("inferLanguageFromFilename", () => {
+  it("maps supported source file extensions and falls back to auto", () => {
+    expect(inferLanguageFromFilename("src/app/page.tsx")).toBe("typescript");
+    expect(inferLanguageFromFilename("src/lib/UTIL.TS")).toBe("typescript");
+    expect(inferLanguageFromFilename("scripts/app.jsx")).toBe("javascript");
+    expect(inferLanguageFromFilename("index.js")).toBe("javascript");
+    expect(inferLanguageFromFilename("worker/audit.PY")).toBe("python");
+    expect(inferLanguageFromFilename("public/index.html")).toBe("html");
+    expect(inferLanguageFromFilename("db/schema.sql")).toBe("auto");
+    expect(inferLanguageFromFilename("styles/main.css")).toBe("auto");
   });
 });
