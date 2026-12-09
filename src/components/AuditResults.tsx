@@ -133,6 +133,7 @@ export function AuditResults({
   const [codeDiffView, setCodeDiffView] = useState<"after" | "before">("after");
   const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
   const [loadingStepIndex, setLoadingStepIndex] = useState(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const tabRefs = useRef<Record<ResultsTabId, HTMLButtonElement | null>>({
     security: null,
@@ -140,6 +141,14 @@ export function AuditResults({
     patched: null,
     tests: null,
   });
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!isLoading) {
@@ -161,9 +170,13 @@ export function AuditResults({
 
     try {
       await navigator.clipboard.writeText(text);
+      if (copyTimerRef.current !== null) {
+        clearTimeout(copyTimerRef.current);
+      }
       setCopiedTarget(target);
-      setTimeout(() => {
+      copyTimerRef.current = setTimeout(() => {
         setCopiedTarget((current) => (current === target ? null : current));
+        copyTimerRef.current = null;
       }, 2000);
     } catch {
       setCopiedTarget(null);
@@ -724,7 +737,7 @@ export function AuditResults({
                         type="button"
                         aria-pressed={codeDiffView === "after"}
                         onClick={() => setCodeDiffView("after")}
-                        className={`min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                        className={`min-h-11 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
                           codeDiffView === "after"
                             ? "bg-blue-600 text-white"
                             : "text-slate-300 hover:text-white"
@@ -736,7 +749,7 @@ export function AuditResults({
                         type="button"
                         aria-pressed={codeDiffView === "before"}
                         onClick={() => setCodeDiffView("before")}
-                        className={`min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                        className={`min-h-11 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
                           codeDiffView === "before"
                             ? "bg-blue-600 text-white"
                             : "text-slate-300 hover:text-white"

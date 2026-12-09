@@ -197,4 +197,19 @@ describe("POST /api/github-files", () => {
     );
     expect(blocked.status).toBe(429);
   });
+
+  it("returns 504 when the GitHub API request times out", async () => {
+    const abortError = new Error("Aborted");
+    abortError.name = "AbortError";
+    const fetchMock = vi.fn().mockRejectedValueOnce(abortError);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await POST(
+      createRepoRequest({ repoUrl: "https://github.com/owner/repo" })
+    );
+
+    expect(response.status).toBe(504);
+    const json = (await response.json()) as { error: string };
+    expect(json.error).toMatch(/timed out/i);
+  });
 });
