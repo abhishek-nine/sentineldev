@@ -1,5 +1,7 @@
 export const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 20;
 export const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
+export const RATE_LIMIT_PRUNE_THRESHOLD = 500;
+const SECONDS_PER_MS = 1_000;
 
 interface RateLimitEntry {
   count: number;
@@ -27,13 +29,21 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
   const store = new Map<string, RateLimitEntry>();
 
   function pruneExpired(now: number): void {
-    if (store.size < 1_000) {
+    if (store.size <= RATE_LIMIT_PRUNE_THRESHOLD) {
       return;
     }
     for (const [key, entry] of store.entries()) {
       if (now >= entry.resetAt) {
         store.delete(key);
       }
+    }
+    // Evict oldest keys if active entries still exceed the bounded threshold.
+    while (store.size > RATE_LIMIT_PRUNE_THRESHOLD) {
+      const oldestKey = store.keys().next().value;
+      if (oldestKey === undefined) {
+        break;
+      }
+      store.delete(oldestKey);
     }
   }
 
@@ -48,7 +58,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
         allowed: true,
         limit: maxRequests,
         remaining: Math.max(0, maxRequests - 1),
-        retryAfterSeconds: Math.ceil(windowMs / 1000),
+        retryAfterSeconds: Math.ceil(windowMs / SECONDS_PER_MS),
       };
     }
 
@@ -59,7 +69,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
         remaining: 0,
         retryAfterSeconds: Math.max(
           1,
-          Math.ceil((existing.resetAt - now) / 1000)
+          Math.ceil((existing.resetAt - now) / SECONDS_PER_MS)
         ),
       };
     }
@@ -71,7 +81,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
       remaining: Math.max(0, maxRequests - existing.count),
       retryAfterSeconds: Math.max(
         1,
-        Math.ceil((existing.resetAt - now) / 1000)
+        Math.ceil((existing.resetAt - now) / SECONDS_PER_MS)
       ),
     };
   }

@@ -11,6 +11,7 @@ import {
 export const maxDuration = 60;
 
 const GITHUB_FETCH_TIMEOUT_MS = 5_000;
+const UTF8_MAX_BYTES_PER_CHAR = 4;
 
 class GithubFetchError extends Error {
   constructor(message: string) {
@@ -53,7 +54,10 @@ async function fetchSafeGithubCode(githubUrl: string): Promise<string> {
     const contentLengthHeader = response.headers.get("content-length");
     if (contentLengthHeader) {
       const contentLength = Number.parseInt(contentLengthHeader, 10);
-      if (Number.isFinite(contentLength) && contentLength > MAX_CODE_LENGTH * 4) {
+      if (
+        Number.isFinite(contentLength) &&
+        contentLength > MAX_CODE_LENGTH * UTF8_MAX_BYTES_PER_CHAR
+      ) {
         throw new GithubFetchError(
           `Fetched file exceeds the ${MAX_CODE_LENGTH.toLocaleString()} character limit.`
         );

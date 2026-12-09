@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createRateLimiter, getClientIp } from "@/lib/rate-limit";
+import {
+  RATE_LIMIT_PRUNE_THRESHOLD,
+  createRateLimiter,
+  getClientIp,
+} from "@/lib/rate-limit";
 
 describe("createRateLimiter", () => {
   it("allows requests up to the configured limit and blocks the next with 429 metadata", () => {
@@ -36,6 +40,22 @@ describe("createRateLimiter", () => {
 
     // Original IP is allowed again once window expires
     expect(limiter.check("198.51.100.1", start + 10_000).allowed).toBe(true);
+  });
+
+  it("prunes expired keys and evicts oldest entries beyond 500 keys", () => {
+    const limiter = createRateLimiter({ maxRequests: 1, windowMs: 1_000 });
+    const start = 10_000;
+
+    for (let i = 0; i <= RATE_LIMIT_PRUNE_THRESHOLD + 10; i += 1) {
+      limiter.check(`192.0.2.${i}`, start);
+    }
+
+    // Oldest evicted key is allowed again immediately when store is bounded
+    expect(limiter.check("192.0.2.0", start).allowed).toBe(true);
+    // Most recent key remains tracked within window
+    expect(
+      limiter.check(`192.0.2.${RATE_LIMIT_PRUNE_THRESHOLD + 10}`, start).allowed
+    ).toBe(false);
   });
 });
 

@@ -1,3 +1,4 @@
+import Image from "next/image";
 import {
   Accessibility,
   ExternalLink,
@@ -52,12 +53,13 @@ export default function Home() {
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-blue-500/40 bg-blue-500/15 text-blue-300">
-              <img
+              <Image
                 src="/logo.png"
                 alt="SentinelDev Logo"
                 width={36}
                 height={36}
                 className="h-9 w-9 rounded-lg object-contain"
+                priority
               />
             </div>
             <div>

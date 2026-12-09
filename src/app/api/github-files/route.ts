@@ -1,8 +1,13 @@
 import { NextResponse } from "next/server";
+import {
+  getCachedGithubTree,
+  setCachedGithubTree,
+} from "@/lib/github-cache";
 import { checkGithubFilesRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   GithubFilesRequestSchema,
   parseGithubRepoUrl,
+  type GithubFilesResponse,
 } from "@/lib/schemas";
 
 export const maxDuration = 30;
@@ -172,6 +177,11 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const { owner, repo } = repoParts;
 
+  const cachedTree = getCachedGithubTree(owner, repo);
+  if (cachedTree) {
+    return NextResponse.json(cachedTree, { status: 200 });
+  }
+
   try {
     const repoMetadata = await fetchGithubJson<GithubRepoMetadata>(
       `https://api.github.com/repos/${owner}/${repo}`
@@ -211,15 +221,15 @@ export async function POST(request: Request): Promise<NextResponse> {
       }
     }
 
-    return NextResponse.json(
-      {
-        owner,
-        repo,
-        branch: defaultBranch,
-        files,
-      },
-      { status: 200 }
-    );
+    const resultPayload: GithubFilesResponse = {
+      owner,
+      repo,
+      branch: defaultBranch,
+      files,
+    };
+    setCachedGithubTree(owner, repo, resultPayload);
+
+    return NextResponse.json(resultPayload, { status: 200 });
   } catch (error: unknown) {
     if (error instanceof GithubApiError) {
       return NextResponse.json(

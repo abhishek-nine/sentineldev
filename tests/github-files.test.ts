@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "@/app/api/github-files/route";
+import { resetGithubTreeCache } from "@/lib/github-cache";
 import {
   DEFAULT_RATE_LIMIT_MAX_REQUESTS,
   resetGithubFilesRateLimit,
@@ -55,6 +56,7 @@ describe("POST /api/github-files", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetGithubFilesRateLimit();
+    resetGithubTreeCache();
   });
 
   afterEach(() => {
@@ -211,5 +213,40 @@ describe("POST /api/github-files", () => {
     expect(response.status).toBe(504);
     const json = (await response.json()) as { error: string };
     expect(json.error).toMatch(/timed out/i);
+  });
+
+  it("serves repeated requests for the same repo from the 60s cache without extra fetches", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ default_branch: "main" }), { status: 200 })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            tree: [{ path: "src/index.ts", type: "blob" }],
+          }),
+          { status: 200 }
+        )
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const firstRes = await POST(
+      createRepoRequest({ repoUrl: "https://github.com/cached/repo" })
+    );
+    expect(firstRes.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const secondRes = await POST(
+      createRepoRequest({ repoUrl: "https://github.com/cached/repo/" })
+    );
+    expect(secondRes.status).toBe(200);
+    expect(await secondRes.json()).toEqual({
+      owner: "cached",
+      repo: "repo",
+      branch: "main",
+      files: ["src/index.ts"],
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

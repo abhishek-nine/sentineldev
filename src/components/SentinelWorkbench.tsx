@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import { AuditForm, type AuditInputMode } from "@/components/AuditForm";
 import { AuditResults } from "@/components/AuditResults";
 import {
@@ -20,6 +20,8 @@ import {
   type SupportedLanguage,
   type SupportedTestFramework,
 } from "@/lib/schemas";
+
+const DESKTOP_BREAKPOINT_PX = 1024;
 
 interface ApiErrorPayload {
   error?: string;
@@ -66,8 +68,8 @@ export function SentinelWorkbench() {
   const submitButtonRef = useRef<HTMLButtonElement | null>(null);
   const resultsContainerRef = useRef<HTMLDivElement | null>(null);
 
-  function scrollToResultsOnCompactScreens() {
-    if (typeof window === "undefined" || window.innerWidth >= 1024) {
+  const scrollToResultsOnCompactScreens = useCallback((): void => {
+    if (typeof window === "undefined" || window.innerWidth >= DESKTOP_BREAKPOINT_PX) {
       return;
     }
     const container = resultsContainerRef.current;
@@ -81,41 +83,51 @@ export function SentinelWorkbench() {
       behavior: prefersReducedMotion ? "auto" : "smooth",
       block: "start",
     });
-  }
+  }, []);
 
-  function handleInputModeChange(mode: AuditInputMode) {
+  const handleInputModeChange = useCallback((mode: AuditInputMode): void => {
     setInputMode(mode);
     setValidationError(null);
-  }
+  }, []);
 
-  function handleGithubUrlChange(value: string) {
+  const handleCodeChange = useCallback((value: string): void => {
+    setCode(value);
+    setValidationError((prev) => (prev ? null : prev));
+  }, []);
+
+  const handleClearError = useCallback((): void => {
+    setValidationError(null);
+  }, []);
+
+  const handleDropError = useCallback((message: string): void => {
+    setValidationError(message);
+  }, []);
+
+  const handleGithubUrlChange = useCallback((value: string): void => {
     setGithubUrl(value);
-    if (repoContext) {
-      setRepoContext(null);
-      setSelectedFile("");
-    }
-    if (validationError) {
-      setValidationError(null);
-    }
-  }
+    setRepoContext((prev) => (prev ? null : prev));
+    setSelectedFile("");
+    setValidationError((prev) => (prev ? null : prev));
+  }, []);
 
-  function handleSelectRepoFile(filePath: string) {
+  const handleSelectRepoFile = useCallback((filePath: string): void => {
     setSelectedFile(filePath);
     setLanguage(inferLanguageFromFilename(filePath));
-    if (validationError) {
+    setValidationError((prev) => (prev ? null : prev));
+  }, []);
+
+  const handleDropCodeFile = useCallback(
+    (content: string, filename: string): void => {
+      setInputMode("code");
+      setCode(content);
+      setLanguage(inferLanguageFromFilename(filename));
       setValidationError(null);
-    }
-  }
+      setApiError(null);
+    },
+    []
+  );
 
-  function handleDropCodeFile(content: string, filename: string) {
-    setInputMode("code");
-    setCode(content);
-    setLanguage(inferLanguageFromFilename(filename));
-    setValidationError(null);
-    setApiError(null);
-  }
-
-  async function handleFetchRepoFiles() {
+  const handleFetchRepoFiles = useCallback(async (): Promise<void> => {
     setValidationError(null);
     setApiError(null);
 
@@ -181,22 +193,22 @@ export function SentinelWorkbench() {
     } finally {
       setIsFetchingFiles(false);
     }
-  }
+  }, [githubUrl]);
 
-  function handleLoadSample() {
+  const handleLoadSample = useCallback((): void => {
     setInputMode("code");
     setCode(VULNERABLE_SAMPLE_CODE);
     setLanguage(VULNERABLE_SAMPLE_LANGUAGE);
     setValidationError(null);
     setApiError(null);
-  }
+  }, []);
 
-  function handleTrySampleFromEmptyState() {
+  const handleTrySampleFromEmptyState = useCallback((): void => {
     handleLoadSample();
     submitButtonRef.current?.focus();
-  }
+  }, [handleLoadSample]);
 
-  function handleClear() {
+  const handleClear = useCallback((): void => {
     if (inputMode === "code") {
       setCode("");
     } else {
@@ -206,9 +218,9 @@ export function SentinelWorkbench() {
     }
     setValidationError(null);
     setApiError(null);
-  }
+  }, [inputMode]);
 
-  async function runAudit() {
+  const runAudit = useCallback(async (): Promise<void> => {
     setValidationError(null);
     setApiError(null);
 
@@ -285,12 +297,28 @@ export function SentinelWorkbench() {
     } finally {
       setIsLoading(false);
     }
-  }
+  }, [
+    code,
+    githubUrl,
+    inputMode,
+    language,
+    repoContext,
+    scrollToResultsOnCompactScreens,
+    selectedFile,
+    testFramework,
+  ]);
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const handleSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>): void => {
+      event.preventDefault();
+      void runAudit();
+    },
+    [runAudit]
+  );
+
+  const handleRetry = useCallback((): void => {
     void runAudit();
-  }
+  }, [runAudit]);
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
@@ -308,12 +336,9 @@ export function SentinelWorkbench() {
           validationError={validationError}
           submitButtonRef={submitButtonRef}
           onInputModeChange={handleInputModeChange}
-          onCodeChange={(value) => {
-            setCode(value);
-            if (validationError) setValidationError(null);
-          }}
+          onCodeChange={handleCodeChange}
           onDropCodeFile={handleDropCodeFile}
-          onDropError={(message) => setValidationError(message)}
+          onDropError={handleDropError}
           onGithubUrlChange={handleGithubUrlChange}
           onFetchRepoFiles={handleFetchRepoFiles}
           onSelectRepoFile={handleSelectRepoFile}
@@ -321,7 +346,7 @@ export function SentinelWorkbench() {
           onTestFrameworkChange={setTestFramework}
           onLoadSample={handleLoadSample}
           onClear={handleClear}
-          onClearError={() => setValidationError(null)}
+          onClearError={handleClearError}
           onSubmit={handleSubmit}
         />
       </div>
@@ -333,7 +358,7 @@ export function SentinelWorkbench() {
           isLoading={isLoading}
           error={apiError}
           onTrySample={handleTrySampleFromEmptyState}
-          onRetry={() => void runAudit()}
+          onRetry={handleRetry}
         />
       </div>
     </div>

@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import {
   Accessibility,
   AlertCircle,
@@ -36,6 +44,13 @@ export interface AuditResultsProps {
 type ResultsTabId = "security" | "accessibility" | "patched" | "tests";
 type SeverityLevel = "critical" | "high" | "medium" | "low";
 
+const LOADING_STEP_INTERVAL_MS = 1_800;
+const COPY_FEEDBACK_DURATION_MS = 2_000;
+const DESCRIPTION_COLLAPSE_THRESHOLD = 160;
+const SCORE_RING_RADIUS = 26;
+const STRONG_SCORE_THRESHOLD = 85;
+const MODERATE_SCORE_THRESHOLD = 60;
+
 const LOADING_STEPS = [
   "Scanning for security issues...",
   "Checking accessibility...",
@@ -70,35 +85,37 @@ function SeverityIcon({ severity }: { severity: SeverityLevel }) {
 }
 
 function getScoreStrokeClass(score: number): string {
-  if (score >= 85) return "text-emerald-400";
-  if (score >= 60) return "text-amber-400";
+  if (score >= STRONG_SCORE_THRESHOLD) return "text-emerald-400";
+  if (score >= MODERATE_SCORE_THRESHOLD) return "text-amber-400";
   return "text-rose-400";
 }
 
 function getScoreBadgeClass(score: number): string {
-  if (score >= 85) {
+  if (score >= STRONG_SCORE_THRESHOLD) {
     return "border-emerald-400/70 bg-emerald-950/70 text-emerald-100";
   }
-  if (score >= 60) {
+  if (score >= MODERATE_SCORE_THRESHOLD) {
     return "border-amber-400/70 bg-amber-950/70 text-amber-100";
   }
   return "border-rose-400/70 bg-rose-950/70 text-rose-100";
 }
 
 function getScoreLabel(score: number): string {
-  if (score >= 85) return "Strong";
-  if (score >= 60) return "Needs Hardening";
+  if (score >= STRONG_SCORE_THRESHOLD) return "Strong";
+  if (score >= MODERATE_SCORE_THRESHOLD) return "Needs Hardening";
   return "Critical Risk";
 }
 
 function CollapsibleText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
-  const isLong = text.length > 160;
+  const isLong = text.length > DESCRIPTION_COLLAPSE_THRESHOLD;
 
   return (
     <div className="mt-2">
       <p className="text-sm leading-relaxed text-slate-200">
-        {isLong && !expanded ? `${text.slice(0, 160).trimEnd()}...` : text}
+        {isLong && !expanded
+          ? `${text.slice(0, DESCRIPTION_COLLAPSE_THRESHOLD).trimEnd()}...`
+          : text}
       </p>
       {isLong ? (
         <button
@@ -118,7 +135,7 @@ function CollapsibleText({ text }: { text: string }) {
  * cycling progress loader, circular score ring, severity filter chips,
  * accessible 4-tab view, before/after code toggle, and Markdown export.
  */
-export function AuditResults({
+export const AuditResults = memo(function AuditResults({
   result,
   submittedCode,
   isLoading,
@@ -158,12 +175,12 @@ export function AuditResults({
 
     const timer = setInterval(() => {
       setLoadingStepIndex((prev) => (prev + 1) % LOADING_STEPS.length);
-    }, 1800);
+    }, LOADING_STEP_INTERVAL_MS);
 
     return () => clearInterval(timer);
   }, [isLoading]);
 
-  async function handleCopyText(text: string, target: string) {
+  const handleCopyText = useCallback(async (text: string, target: string) => {
     if (!text) {
       return;
     }
@@ -177,13 +194,13 @@ export function AuditResults({
       copyTimerRef.current = setTimeout(() => {
         setCopiedTarget((current) => (current === target ? null : current));
         copyTimerRef.current = null;
-      }, 2000);
+      }, COPY_FEEDBACK_DURATION_MS);
     } catch {
       setCopiedTarget(null);
     }
-  }
+  }, []);
 
-  function handleDownloadReport() {
+  const handleDownloadReport = useCallback(() => {
     if (!result) {
       return;
     }
@@ -198,85 +215,108 @@ export function AuditResults({
     link.click();
     link.remove();
     URL.revokeObjectURL(objectUrl);
-  }
+  }, [result]);
 
-  const tabs: ReadonlyArray<{ id: ResultsTabId; label: string }> = [
-    {
-      id: "security",
-      label: result
-        ? `Security (${result.securityIssues.length})`
-        : "Security",
-    },
-    {
-      id: "accessibility",
-      label: result
-        ? `Accessibility (${result.accessibilityIssues.length})`
-        : "Accessibility",
-    },
-    { id: "patched", label: "Patched Code" },
-    { id: "tests", label: "Tests" },
-  ];
+  const tabs = useMemo<ReadonlyArray<{ id: ResultsTabId; label: string }>>(
+    () => [
+      {
+        id: "security",
+        label: result
+          ? `Security (${result.securityIssues.length})`
+          : "Security",
+      },
+      {
+        id: "accessibility",
+        label: result
+          ? `Accessibility (${result.accessibilityIssues.length})`
+          : "Accessibility",
+      },
+      { id: "patched", label: "Patched Code" },
+      { id: "tests", label: "Tests" },
+    ],
+    [result]
+  );
 
-  function handleTabKeyDown(
-    event: KeyboardEvent<HTMLButtonElement>,
-    currentIndex: number
-  ) {
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowRight") {
-      nextIndex = (currentIndex + 1) % tabs.length;
-    } else if (event.key === "ArrowLeft") {
-      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = tabs.length - 1;
-    }
-
-    if (nextIndex !== null) {
-      event.preventDefault();
-      const nextTab = tabs[nextIndex];
-      if (nextTab) {
-        setActiveTab(nextTab.id);
-        tabRefs.current[nextTab.id]?.focus();
+  const handleTabKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+      let nextIndex: number | null = null;
+      if (event.key === "ArrowRight") {
+        nextIndex = (currentIndex + 1) % tabs.length;
+      } else if (event.key === "ArrowLeft") {
+        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+      } else if (event.key === "Home") {
+        nextIndex = 0;
+      } else if (event.key === "End") {
+        nextIndex = tabs.length - 1;
       }
+
+      if (nextIndex !== null) {
+        event.preventDefault();
+        const nextTab = tabs[nextIndex];
+        if (nextTab) {
+          setActiveTab(nextTab.id);
+          tabRefs.current[nextTab.id]?.focus();
+        }
+      }
+    },
+    [tabs]
+  );
+
+  const severityCounts = useMemo<Record<SeverityLevel, number>>(() => {
+    const counts: Record<SeverityLevel, number> = {
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+    };
+
+    if (!result) {
+      return counts;
     }
-  }
 
-  const severityCounts: Record<SeverityLevel, number> = {
-    critical: 0,
-    high: 0,
-    medium: 0,
-    low: 0,
-  };
-
-  if (result) {
     for (const issue of result.securityIssues) {
-      severityCounts[issue.severity] += 1;
+      counts[issue.severity] += 1;
     }
     for (const issue of result.accessibilityIssues) {
-      severityCounts[issue.severity] += 1;
+      counts[issue.severity] += 1;
     }
-  }
 
-  const filteredSecurityIssues: SecurityIssue[] = result
-    ? result.securityIssues.filter(
-        (issue) => !severityFilter || issue.severity === severityFilter
-      )
-    : [];
+    return counts;
+  }, [result]);
 
-  const filteredAccessibilityIssues: AccessibilityIssue[] = result
-    ? result.accessibilityIssues.filter(
-        (issue) => !severityFilter || issue.severity === severityFilter
-      )
-    : [];
+  const filteredSecurityIssues = useMemo<SecurityIssue[]>(
+    () =>
+      result
+        ? result.securityIssues.filter(
+            (issue) => !severityFilter || issue.severity === severityFilter
+          )
+        : [],
+    [result, severityFilter]
+  );
 
-  const clampedScore = result
-    ? Math.max(0, Math.min(100, result.overallScore))
-    : 0;
-  const ringRadius = 26;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringDashOffset =
-    ringCircumference - (clampedScore / 100) * ringCircumference;
+  const filteredAccessibilityIssues = useMemo<AccessibilityIssue[]>(
+    () =>
+      result
+        ? result.accessibilityIssues.filter(
+            (issue) => !severityFilter || issue.severity === severityFilter
+          )
+        : [],
+    [result, severityFilter]
+  );
+
+  const { clampedScore, ringRadius, ringCircumference, ringDashOffset } =
+    useMemo(() => {
+      const score = result
+        ? Math.max(0, Math.min(100, result.overallScore))
+        : 0;
+      const circumference = 2 * Math.PI * SCORE_RING_RADIUS;
+      return {
+        clampedScore: score,
+        ringRadius: SCORE_RING_RADIUS,
+        ringCircumference: circumference,
+        ringDashOffset: circumference - (score / 100) * circumference,
+      };
+    }, [result]);
 
   return (
     <section
@@ -848,4 +888,4 @@ export function AuditResults({
       ) : null}
     </section>
   );
-}
+});

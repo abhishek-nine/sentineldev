@@ -1,6 +1,9 @@
 "use client";
 
 import {
+  memo,
+  useCallback,
+  useMemo,
   useState,
   type DragEvent,
   type FormEvent,
@@ -28,6 +31,7 @@ import {
 export type AuditInputMode = "code" | "url";
 
 const NEAR_LIMIT_CHARS = 13_000;
+const MAX_VISIBLE_GUTTER_LINES = 14;
 
 export interface AuditFormProps {
   inputMode: AuditInputMode;
@@ -85,7 +89,7 @@ function getCharCounterClass(length: number): string {
  * line-numbered monospace editor with drag-and-drop, inline field validation,
  * and a clear full-width Audit Code primary action.
  */
-export function AuditForm({
+export const AuditForm = memo(function AuditForm({
   inputMode,
   code,
   githubUrl,
@@ -113,57 +117,72 @@ export function AuditForm({
 }: AuditFormProps) {
   const [isDragging, setIsDragging] = useState(false);
 
-  const lineCount = Math.max(1, code.split("\n").length);
-  const lineNumbers = Array.from({ length: lineCount }, (_, idx) => idx + 1);
+  const { lineNumbers, hasOverflowLines } = useMemo(() => {
+    const count = Math.max(1, code.split("\n").length);
+    const visibleCount = Math.min(count, MAX_VISIBLE_GUTTER_LINES);
+    return {
+      lineNumbers: Array.from({ length: visibleCount }, (_, idx) => idx + 1),
+      hasOverflowLines: count > MAX_VISIBLE_GUTTER_LINES,
+    };
+  }, [code]);
 
-  function handleFormKeyDown(event: KeyboardEvent<HTMLFormElement>) {
-    if (event.key === "Escape" && validationError) {
-      onClearError();
-      return;
-    }
-
-    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-      event.preventDefault();
-      if (!isLoading && !isFetchingFiles) {
-        event.currentTarget.requestSubmit();
-      }
-    }
-  }
-
-  function handleDragOver(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    if (!isDragging) {
-      setIsDragging(true);
-    }
-  }
-
-  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDragging(false);
-  }
-
-  async function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setIsDragging(false);
-
-    const file = event.dataTransfer.files?.[0];
-    if (!file) {
-      return;
-    }
-
-    try {
-      const content = await file.text();
-      if (content.length > MAX_CODE_LENGTH) {
-        onDropError(
-          `Dropped file exceeds the ${MAX_CODE_LENGTH.toLocaleString()} character limit.`
-        );
+  const handleFormKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLFormElement>) => {
+      if (event.key === "Escape" && validationError) {
+        onClearError();
         return;
       }
-      onDropCodeFile(content, file.name);
-    } catch {
-      onDropError("Could not read the dropped file.");
-    }
-  }
+
+      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+        event.preventDefault();
+        if (!isLoading && !isFetchingFiles) {
+          event.currentTarget.requestSubmit();
+        }
+      }
+    },
+    [validationError, onClearError, isLoading, isFetchingFiles]
+  );
+
+  const handleDragOver = useCallback(
+    (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      if (!isDragging) {
+        setIsDragging(true);
+      }
+    },
+    [isDragging]
+  );
+
+  const handleDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    async (event: DragEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      setIsDragging(false);
+
+      const file = event.dataTransfer.files?.[0];
+      if (!file) {
+        return;
+      }
+
+      try {
+        const content = await file.text();
+        if (content.length > MAX_CODE_LENGTH) {
+          onDropError(
+            `Dropped file exceeds the ${MAX_CODE_LENGTH.toLocaleString()} character limit.`
+          );
+          return;
+        }
+        onDropCodeFile(content, file.name);
+      } catch {
+        onDropError("Could not read the dropped file.");
+      }
+    },
+    [onDropCodeFile, onDropError]
+  );
 
   return (
     <section
@@ -287,10 +306,10 @@ export function AuditForm({
                   aria-hidden="true"
                   className="hidden select-none border-r border-slate-800/80 py-2 pr-3 pl-2 text-right font-mono text-xs leading-relaxed text-slate-400 sm:block"
                 >
-                  {lineNumbers.slice(0, 14).map((num) => (
+                  {lineNumbers.map((num) => (
                     <div key={num}>{num}</div>
                   ))}
-                  {lineCount > 14 ? <div>…</div> : null}
+                  {hasOverflowLines ? <div>…</div> : null}
                 </div>
                 <textarea
                   id="audit-code"
@@ -511,4 +530,4 @@ export function AuditForm({
       </form>
     </section>
   );
-}
+});
