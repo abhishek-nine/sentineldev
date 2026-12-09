@@ -7,6 +7,8 @@ import {
   isSafeRawGithubUrl,
 } from "@/lib/schemas";
 
+export const maxDuration = 60;
+
 const GITHUB_FETCH_TIMEOUT_MS = 5_000;
 
 class GithubFetchError extends Error {

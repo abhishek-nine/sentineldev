@@ -6,8 +6,8 @@ import {
   type SupportedTestFramework,
 } from "./schemas";
 
-const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
-const DEFAULT_GEMINI_TIMEOUT_MS = 30_000;
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_GEMINI_TIMEOUT_MS = 55_000;
 
 export type GeminiAuditErrorCode =
   | "MISSING_API_KEY"
