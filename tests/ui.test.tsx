@@ -57,11 +57,14 @@ describe("SentinelDev UI", () => {
 
     // Default mode is Paste Code
     expect(screen.getByLabelText(/code snippet/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/raw github url/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/github repo or raw url/i)).not.toBeInTheDocument();
 
-    // Switch to GitHub Raw URL mode
-    fireEvent.click(screen.getByRole("button", { name: /github raw url/i }));
-    expect(screen.getByLabelText(/raw github url/i)).toBeInTheDocument();
+    // Switch to GitHub Repo mode
+    fireEvent.click(screen.getByRole("button", { name: /github repo/i }));
+    expect(screen.getByLabelText(/github repo or raw url/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /fetch files/i })
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText(/code snippet/i)).not.toBeInTheDocument();
 
     // Switch back to Paste Code mode
@@ -226,6 +229,72 @@ describe("SentinelDev UI", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(
       /provide either a code snippet or a raw github url/i
+    );
+  });
+
+  it("fetches GitHub repo files, auto-detects language, and audits the selected file", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            owner: "abhishek-nine",
+            repo: "sentineldev",
+            branch: "main",
+            files: ["src/app/page.tsx", "scripts/audit.py"],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(MOCK_AUDIT_RESULT), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<Home />);
+
+    fireEvent.click(screen.getByRole("button", { name: /github repo/i }));
+    const repoInput = screen.getByLabelText(/github repo or raw url/i);
+    fireEvent.change(repoInput, {
+      target: { value: "https://github.com/abhishek-nine/sentineldev" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /fetch files/i }));
+
+    const fileSelect = (await screen.findByLabelText(
+      /select file to audit/i
+    )) as HTMLSelectElement;
+    const languageSelect = screen.getByLabelText(
+      /language/i
+    ) as HTMLSelectElement;
+
+    expect(fileSelect.value).toBe("src/app/page.tsx");
+    expect(languageSelect.value).toBe("typescript");
+
+    fireEvent.change(fileSelect, { target: { value: "scripts/audit.py" } });
+    expect(languageSelect.value).toBe("python");
+
+    fireEvent.click(screen.getByRole("button", { name: /audit code/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/score: 42 \/ 100/i)).toBeInTheDocument();
+    });
+
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      "/api/audit",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          githubUrl:
+            "https://raw.githubusercontent.com/abhishek-nine/sentineldev/main/scripts/audit.py",
+          language: "python",
+          testFramework: "vitest",
+        }),
+      })
     );
   });
 });

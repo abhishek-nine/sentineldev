@@ -84,6 +84,7 @@ export function createRateLimiter(options: RateLimiterOptions = {}) {
 }
 
 const auditRateLimiter = createRateLimiter();
+const githubFilesRateLimiter = createRateLimiter();
 
 /**
  * Extracts the client IP address from standard proxy headers.
@@ -120,4 +121,21 @@ export function checkAuditRateLimit(
  */
 export function resetAuditRateLimit(): void {
   auditRateLimiter.reset();
+}
+
+/**
+ * Checks the shared `/api/github-files` rate limit for an incoming request key.
+ */
+export function checkGithubFilesRateLimit(
+  key: string,
+  now?: number
+): RateLimitResult {
+  return githubFilesRateLimiter.check(key, now);
+}
+
+/**
+ * Resets the shared `/api/github-files` rate limiter state (intended for testing).
+ */
+export function resetGithubFilesRateLimit(): void {
+  githubFilesRateLimiter.reset();
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 export const MIN_CODE_LENGTH = 10;
 export const MAX_CODE_LENGTH = 15_000;
 export const RAW_GITHUB_PREFIX = "https://raw.githubusercontent.com/";
+export const SAFE_GITHUB_SEGMENT_REGEX = /^[a-zA-Z0-9._-]+$/;
 
 export const SUPPORTED_LANGUAGES = [
   "typescript",
@@ -42,6 +43,105 @@ export function isSafeRawGithubUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Parses and validates an HTTPS GitHub repository URL (`https://github.com/{owner}/{repo}`)
+ * to prevent SSRF or path-traversal attacks.
+ */
+export function parseGithubRepoUrl(
+  value: string
+): { owner: string; repo: string } | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname !== "github.com" ||
+    parsed.port !== "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    return null;
+  }
+
+  const segments = parsed.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
+  if (segments.length !== 2) {
+    return null;
+  }
+
+  const owner = segments[0] ?? "";
+  const rawRepo = segments[1] ?? "";
+  const repo = rawRepo.endsWith(".git") ? rawRepo.slice(0, -4) : rawRepo;
+
+  if (
+    owner === "." ||
+    owner === ".." ||
+    repo === "." ||
+    repo === ".." ||
+    !SAFE_GITHUB_SEGMENT_REGEX.test(owner) ||
+    !SAFE_GITHUB_SEGMENT_REGEX.test(repo)
+  ) {
+    return null;
+  }
+
+  return { owner, repo };
+}
+
+/**
+ * Validates incoming requests to `/api/github-files`.
+ */
+export const GithubFilesRequestSchema = z.object({
+  repoUrl: z
+    .string({ error: "Repository URL must be a string." })
+    .trim()
+    .min(1, "Repository URL is required.")
+    .refine((value) => parseGithubRepoUrl(value) !== null, {
+      message:
+        "Repository URL must strictly match https://github.com/{owner}/{repo}.",
+    }),
+});
+
+export type GithubFilesRequest = z.infer<typeof GithubFilesRequestSchema>;
+
+export const GithubFilesResponseSchema = z.object({
+  owner: z.string().min(1),
+  repo: z.string().min(1),
+  branch: z.string().min(1),
+  files: z.array(z.string()),
+});
+
+export type GithubFilesResponse = z.infer<typeof GithubFilesResponseSchema>;
+
+/**
+ * Infers a supported audit language from a file path extension.
+ */
+export function inferLanguageFromFilename(filePath: string): SupportedLanguage {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) {
+    return "typescript";
+  }
+  if (lower.endsWith(".js") || lower.endsWith(".jsx")) {
+    return "javascript";
+  }
+  if (lower.endsWith(".py")) {
+    return "python";
+  }
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) {
+    return "html";
+  }
+  return "auto";
 }
 
 function emptyStringToUndefined(value: unknown): unknown {
