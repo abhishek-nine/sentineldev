@@ -1,103 +1,52 @@
 import { z } from "zod";
+import {
+  MAX_CODE_LENGTH,
+  MIN_CODE_LENGTH,
+  RAW_GITHUB_PREFIX,
+  SAFE_GITHUB_SEGMENT_REGEX,
+  SUPPORTED_LANGUAGES,
+  SUPPORTED_TEST_FRAMEWORKS,
+} from "@/lib/constants";
+import {
+  inferLanguageFromFilename,
+  isSafeRawGithubUrl,
+  parseGithubRepoUrl,
+} from "@/lib/github-url";
+import type {
+  AccessibilityIssue,
+  AuditRequest,
+  AuditResponse,
+  GithubFilesRequest,
+  GithubFilesResponse,
+  SecurityIssue,
+  SupportedLanguage,
+  SupportedTestFramework,
+  UnitTestSuite,
+} from "@/types/audit";
 
-export const MIN_CODE_LENGTH = 10;
-export const MAX_CODE_LENGTH = 15_000;
-export const RAW_GITHUB_PREFIX = "https://raw.githubusercontent.com/";
-export const SAFE_GITHUB_SEGMENT_REGEX = /^[a-zA-Z0-9._-]+$/;
+export {
+  MAX_CODE_LENGTH,
+  MIN_CODE_LENGTH,
+  RAW_GITHUB_PREFIX,
+  SAFE_GITHUB_SEGMENT_REGEX,
+  SUPPORTED_LANGUAGES,
+  SUPPORTED_TEST_FRAMEWORKS,
+  inferLanguageFromFilename,
+  isSafeRawGithubUrl,
+  parseGithubRepoUrl,
+};
 
-export const SUPPORTED_LANGUAGES = [
-  "typescript",
-  "javascript",
-  "python",
-  "html",
-  "auto",
-] as const;
-
-export const SUPPORTED_TEST_FRAMEWORKS = [
-  "vitest",
-  "jest",
-  "pytest",
-] as const;
-
-export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
-export type SupportedTestFramework = (typeof SUPPORTED_TEST_FRAMEWORKS)[number];
-
-/**
- * Validates that a URL is an HTTPS raw GitHub content URL to prevent SSRF attacks.
- */
-export function isSafeRawGithubUrl(value: string): boolean {
-  if (!value.startsWith(RAW_GITHUB_PREFIX)) {
-    return false;
-  }
-
-  try {
-    const parsed = new URL(value);
-    return (
-      parsed.protocol === "https:" &&
-      parsed.hostname === "raw.githubusercontent.com" &&
-      parsed.port === "" &&
-      parsed.username === "" &&
-      parsed.password === "" &&
-      parsed.pathname.length > 1
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Parses and validates an HTTPS GitHub repository URL (`https://github.com/{owner}/{repo}`)
- * to prevent SSRF or path-traversal attacks.
- */
-export function parseGithubRepoUrl(
-  value: string
-): { owner: string; repo: string } | null {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-
-  if (
-    parsed.protocol !== "https:" ||
-    parsed.hostname !== "github.com" ||
-    parsed.port !== "" ||
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    parsed.search !== "" ||
-    parsed.hash !== ""
-  ) {
-    return null;
-  }
-
-  const segments = parsed.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
-  if (segments.length !== 2) {
-    return null;
-  }
-
-  const owner = segments[0] ?? "";
-  const rawRepo = segments[1] ?? "";
-  const repo = rawRepo.endsWith(".git") ? rawRepo.slice(0, -4) : rawRepo;
-
-  if (
-    owner === "." ||
-    owner === ".." ||
-    repo === "." ||
-    repo === ".." ||
-    !SAFE_GITHUB_SEGMENT_REGEX.test(owner) ||
-    !SAFE_GITHUB_SEGMENT_REGEX.test(repo)
-  ) {
-    return null;
-  }
-
-  return { owner, repo };
-}
+export type {
+  AccessibilityIssue,
+  AuditRequest,
+  AuditResponse,
+  GithubFilesRequest,
+  GithubFilesResponse,
+  SecurityIssue,
+  SupportedLanguage,
+  SupportedTestFramework,
+  UnitTestSuite,
+};
 
 /**
  * Validates incoming requests to `/api/github-files`.
@@ -113,36 +62,15 @@ export const GithubFilesRequestSchema = z.object({
     }),
 });
 
-export type GithubFilesRequest = z.infer<typeof GithubFilesRequestSchema>;
-
+/**
+ * Validates structured responses returned by `/api/github-files`.
+ */
 export const GithubFilesResponseSchema = z.object({
   owner: z.string().min(1),
   repo: z.string().min(1),
   branch: z.string().min(1),
   files: z.array(z.string()),
 });
-
-export type GithubFilesResponse = z.infer<typeof GithubFilesResponseSchema>;
-
-/**
- * Infers a supported audit language from a file path extension.
- */
-export function inferLanguageFromFilename(filePath: string): SupportedLanguage {
-  const lower = filePath.toLowerCase();
-  if (lower.endsWith(".ts") || lower.endsWith(".tsx")) {
-    return "typescript";
-  }
-  if (lower.endsWith(".js") || lower.endsWith(".jsx")) {
-    return "javascript";
-  }
-  if (lower.endsWith(".py")) {
-    return "python";
-  }
-  if (lower.endsWith(".html") || lower.endsWith(".htm")) {
-    return "html";
-  }
-  return "auto";
-}
 
 function emptyStringToUndefined(value: unknown): unknown {
   if (typeof value === "string" && value.trim() === "") {
@@ -199,8 +127,9 @@ export const AuditRequestSchema = z
     }
   });
 
-export type AuditRequest = z.infer<typeof AuditRequestSchema>;
-
+/**
+ * Validates individual security vulnerability entries.
+ */
 export const SecurityIssueSchema = z.object({
   severity: z.enum(["critical", "high", "medium", "low"]),
   cweId: z.string().min(1).optional(),
@@ -210,6 +139,9 @@ export const SecurityIssueSchema = z.object({
   fix: z.string().min(1),
 });
 
+/**
+ * Validates individual WCAG 2.1 AA accessibility findings.
+ */
 export const AccessibilityIssueSchema = z.object({
   wcagRule: z.string().min(1),
   severity: z.enum(["high", "medium", "low"]),
@@ -217,6 +149,9 @@ export const AccessibilityIssueSchema = z.object({
   fix: z.string().min(1),
 });
 
+/**
+ * Validates generated unit test suite payloads.
+ */
 export const UnitTestSuiteSchema = z.object({
   framework: z.string().min(1),
   filename: z.string().min(1),
@@ -234,8 +169,3 @@ export const AuditResponseSchema = z.object({
   patchedCode: z.string(),
   unitTests: UnitTestSuiteSchema,
 });
-
-export type SecurityIssue = z.infer<typeof SecurityIssueSchema>;
-export type AccessibilityIssue = z.infer<typeof AccessibilityIssueSchema>;
-export type UnitTestSuite = z.infer<typeof UnitTestSuiteSchema>;
-export type AuditResponse = z.infer<typeof AuditResponseSchema>;

@@ -1,29 +1,34 @@
-export const DEFAULT_RATE_LIMIT_MAX_REQUESTS = 20;
-export const DEFAULT_RATE_LIMIT_WINDOW_MS = 60_000;
-export const RATE_LIMIT_PRUNE_THRESHOLD = 500;
-const SECONDS_PER_MS = 1_000;
+import {
+  DEFAULT_RATE_LIMIT_MAX_REQUESTS,
+  DEFAULT_RATE_LIMIT_WINDOW_MS,
+  RATE_LIMIT_PRUNE_THRESHOLD,
+  SECONDS_PER_MS,
+} from "@/lib/constants";
+import type { RateLimitResult, RateLimiterOptions } from "@/types/audit";
+
+export {
+  DEFAULT_RATE_LIMIT_MAX_REQUESTS,
+  DEFAULT_RATE_LIMIT_WINDOW_MS,
+  RATE_LIMIT_PRUNE_THRESHOLD,
+};
+export type { RateLimitResult, RateLimiterOptions };
 
 interface RateLimitEntry {
   count: number;
   resetAt: number;
 }
 
-export interface RateLimitResult {
-  allowed: boolean;
-  limit: number;
-  remaining: number;
-  retryAfterSeconds: number;
-}
-
-export interface RateLimiterOptions {
-  maxRequests?: number;
-  windowMs?: number;
+interface RateLimiterInstance {
+  check: (key: string, now?: number) => RateLimitResult;
+  reset: () => void;
 }
 
 /**
  * Creates a lightweight in-memory fixed-window rate limiter keyed by client IP.
  */
-export function createRateLimiter(options: RateLimiterOptions = {}) {
+export function createRateLimiter(
+  options: RateLimiterOptions = {}
+): RateLimiterInstance {
   const maxRequests = options.maxRequests ?? DEFAULT_RATE_LIMIT_MAX_REQUESTS;
   const windowMs = options.windowMs ?? DEFAULT_RATE_LIMIT_WINDOW_MS;
   const store = new Map<string, RateLimitEntry>();

@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import {
+  AUDITABLE_EXTENSIONS,
+  GITHUB_API_TIMEOUT_MS,
+  MAX_TREE_FILES,
+} from "@/lib/constants";
+import {
   getCachedGithubTree,
   setCachedGithubTree,
 } from "@/lib/github-cache";
@@ -7,24 +12,10 @@ import { checkGithubFilesRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   GithubFilesRequestSchema,
   parseGithubRepoUrl,
-  type GithubFilesResponse,
 } from "@/lib/schemas";
+import type { GithubFilesResponse } from "@/types/audit";
 
 export const maxDuration = 30;
-
-const GITHUB_API_TIMEOUT_MS = 5_000;
-const MAX_TREE_FILES = 150;
-
-const AUDITABLE_EXTENSIONS = [
-  ".ts",
-  ".tsx",
-  ".js",
-  ".jsx",
-  ".py",
-  ".html",
-  ".css",
-  ".sql",
-] as const;
 
 interface GithubRepoMetadata {
   default_branch?: unknown;
@@ -125,7 +116,7 @@ async function fetchGithubJson<T>(url: string): Promise<T> {
 /**
  * POST /api/github-files
  * Fetches auditable source file paths from a public GitHub repository's
- * default branch tree.
+ * default branch tree, backed by a bounded 60-second in-memory cache.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   const rateLimit = checkGithubFilesRateLimit(getClientIp(request));

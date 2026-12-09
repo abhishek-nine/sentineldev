@@ -1,4 +1,4 @@
-import type { AuditResponse } from "./schemas";
+import type { AuditResponse } from "@/types/audit";
 
 /**
  * Formats an `AuditResponse` into a clean, downloadable Markdown report.
@@ -75,4 +75,20 @@ export function formatAuditReportMarkdown(result: AuditResponse): string {
   );
 
   return lines.join("\n");
+}
+
+/**
+ * Triggers a client-side Markdown file download for an audit report.
+ */
+export function triggerMarkdownDownload(result: AuditResponse): void {
+  const markdown = formatAuditReportMarkdown(result);
+  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = "sentineldev-audit-report.md";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(objectUrl);
 }

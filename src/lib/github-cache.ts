@@ -1,7 +1,10 @@
-import type { GithubFilesResponse } from "./schemas";
+import {
+  REPO_TREE_CACHE_MAX_ENTRIES,
+  REPO_TREE_CACHE_TTL_MS,
+} from "@/lib/constants";
+import type { GithubFilesResponse } from "@/types/audit";
 
-export const REPO_TREE_CACHE_TTL_MS = 60_000;
-export const REPO_TREE_CACHE_MAX_ENTRIES = 50;
+export { REPO_TREE_CACHE_MAX_ENTRIES, REPO_TREE_CACHE_TTL_MS };
 
 interface CachedRepoTreeEntry {
   data: GithubFilesResponse;

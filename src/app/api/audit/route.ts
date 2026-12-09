@@ -1,17 +1,15 @@
 import { NextResponse } from "next/server";
-import { analyzeCodeWithGemini, GeminiAuditError } from "@/lib/gemini";
-import { checkAuditRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
-  AuditRequestSchema,
+  GITHUB_FETCH_TIMEOUT_MS,
   MAX_CODE_LENGTH,
   MIN_CODE_LENGTH,
-  isSafeRawGithubUrl,
-} from "@/lib/schemas";
+  UTF8_MAX_BYTES_PER_CHAR,
+} from "@/lib/constants";
+import { analyzeCodeWithGemini, GeminiAuditError } from "@/lib/gemini";
+import { checkAuditRateLimit, getClientIp } from "@/lib/rate-limit";
+import { AuditRequestSchema, isSafeRawGithubUrl } from "@/lib/schemas";
 
 export const maxDuration = 60;
-
-const GITHUB_FETCH_TIMEOUT_MS = 5_000;
-const UTF8_MAX_BYTES_PER_CHAR = 4;
 
 class GithubFetchError extends Error {
   constructor(message: string) {
@@ -88,7 +86,9 @@ async function fetchSafeGithubCode(githubUrl: string): Promise<string> {
         "Fetching code from GitHub timed out after 5 seconds."
       );
     }
-    throw new GithubFetchError("Unable to fetch code from the provided GitHub URL.");
+    throw new GithubFetchError(
+      "Unable to fetch code from the provided GitHub URL."
+    );
   } finally {
     clearTimeout(timeoutId);
   }
