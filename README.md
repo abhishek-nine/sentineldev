@@ -2,44 +2,54 @@
 
 AI-powered **Security, WCAG 2.1 AA Accessibility, and Unit Test Auditor** built for **Challenge 4: Developer Tools & AI Engineering** using Next.js (App Router), strict TypeScript, Tailwind CSS, Zod, and the Google Gemini API (`@google/genai`).
 
+- **Live Demo:** https://sentineldev-three.vercel.app
+
 ## Challenge 4 Alignment
 
 SentinelDev accelerates everyday software engineering workflows by combining three critical code-review gates into a single pass:
 1. **Security Auditing**: Detects injection, XSS, auth, and input-validation risks with severity ratings, line references, and remediation guidance.
 2. **WCAG 2.1 AA Accessibility Review**: Flags missing semantic markup, accessible names, and ARIA gaps with rule citations and fixes.
-3. **Unit Test Synthesis**: Generates ready-to-run unit test suites targeting `vitest`, `jest`, or `pytest`, complete with a one-click accessible copy action.
+3. **Unit Test Synthesis & Export**: Generates ready-to-run unit test suites targeting `vitest`, `jest`, or `pytest`, with one-click clipboard copy and `.md` report export.
 
 ## Architecture
 
 ```text
 src/
 ├── app/
-│   ├── api/audit/route.ts   # POST /api/audit (Zod validation, safe GitHub fetch, Gemini call)
-│   ├── globals.css          # Dark slate theme tokens, skip link, reduced-motion rules
+│   ├── api/audit/route.ts   # POST /api/audit (rate limit, Zod validation, safe GitHub fetch, Gemini call)
+│   ├── globals.css          # Dark slate theme tokens & reduced-motion rules
 │   ├── layout.tsx           # Root HTML document & metadata
-│   └── page.tsx             # Semantic landing layout (<header> + <main>)
+│   └── page.tsx             # Skip link & semantic landing layout (<header> + <main>)
 ├── components/
 │   ├── AuditForm.tsx        # Accessible code/URL input panel & sample loader
-│   ├── AuditResults.tsx     # aria-live="polite" results cards & copyable test block
+│   ├── AuditResults.tsx     # aria-live="polite" results cards, copy & Markdown report download
 │   └── SentinelWorkbench.tsx# Client state & /api/audit integration
 └── lib/
     ├── gemini.ts            # Server-only @google/genai client with structured JSON schema
+    ├── rate-limit.ts        # In-memory per-IP rate limiter (20 req/min)
+    ├── report.ts            # Markdown audit report formatter
     ├── sample-code.ts       # Built-in vulnerable HTML/JS sample for instant testing
     └── schemas.ts           # Shared Zod schemas, SSRF URL validator, and strict TS types
 tests/
-├── audit-api.test.ts        # Mocked API route & Gemini timeout/error tests
+├── audit-api.test.ts        # Mocked API route, 429 rate-limit, and Gemini timeout/error tests
+├── rate-limit.test.ts       # In-memory rate limiter & client IP extraction tests
 ├── schemas.test.ts          # Zod validation, payload bounds, and SSRF rejection tests
 ├── smoke.test.tsx           # App scaffold render check
-└── ui.test.tsx              # React Testing Library UI & accessibility tests
+└── ui.test.tsx              # React Testing Library UI, report export, and accessibility tests
 ```
 
-## Security Practices
+## Engineering Standards
 
-- **Server-Only Gemini Access**: `GEMINI_API_KEY` is read strictly on the server inside `src/lib/gemini.ts` and never exposed to client components.
-- **Strict Input & Output Validation**: Both incoming requests (`AuditRequestSchema`) and Gemini structured JSON responses (`AuditResponseSchema`) are validated with Zod (`10`–`15,000` character payload limits).
-- **SSRF Hardening**: Optional `githubUrl` inputs must strictly start with `https://raw.githubusercontent.com/`, pass `URL` origin/port/credential checks, and are fetched with a `5s` timeout, `redirect: "error"`, and a `15,000`-character cap.
-- **HTTP Security Headers**: `next.config.ts` enforces `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`.
-- **WCAG AA Frontend**: Uses semantic landmarks (`<header>`, `<main>`, `<section>`), explicit `<label>` bindings, visible `:focus-visible` outlines, non-color status cues, and `aria-live="polite"` output announcements.
+- **Security** (`next.config.ts`, `src/lib/rate-limit.ts`, `src/lib/schemas.ts`, `src/lib/gemini.ts`):
+  - `next.config.ts` disables `X-Powered-By` (`poweredByHeader: false`) and enforces `Strict-Transport-Security`, `Permissions-Policy`, `Content-Security-Policy`, `X-Content-Type-Options`, `X-Frame-Options`, and `Referrer-Policy`.
+  - `src/lib/rate-limit.ts` enforces a 20 requests/minute per-IP limit on `POST /api/audit`, returning HTTP `429` with `Retry-After`.
+  - `src/lib/schemas.ts` validates requests and Gemini outputs with Zod (`10`–`15,000` char limits) and blocks SSRF by restricting remote fetches to `https://raw.githubusercontent.com/` (`redirect: "error"`, `5s` timeout).
+  - `GEMINI_API_KEY` stays strictly server-side in `src/lib/gemini.ts`.
+- **Accessibility (WCAG AA)** (`src/app/page.tsx`, `src/components/`):
+  - Keyboard-accessible `Skip to main content` link (`sr-only focus:not-sr-only`) targeting `#main-content`.
+  - Semantic landmarks (`<header>`, `<main>`, `<section>`), explicit `<label>`/`id` bindings, high-contrast dark slate palette, visible `focus-visible` outlines on all controls, and `aria-live="polite"` results announcements.
+- **Testing** (`/tests`):
+  - Offline Vitest + React Testing Library suite covering Zod schemas, SSRF rejection, rate limiting, mocked `/api/audit` responses, UI state, clipboard copy, and `.md` report export.
 
 ## Local Setup
 

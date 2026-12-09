@@ -42,6 +42,9 @@ describe("SentinelDev UI", () => {
     render(<Home />);
 
     expect(
+      screen.getByRole("link", { name: /skip to main content/i })
+    ).toHaveAttribute("href", "#main-content");
+    expect(
       screen.getByRole("heading", { level: 1, name: "SentinelDev" })
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/code snippet/i)).toBeInTheDocument();
@@ -132,6 +135,25 @@ describe("SentinelDev UI", () => {
         MOCK_AUDIT_RESULT.unitTests.code
       );
     });
+
+    const createObjectUrlSpy = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:sentineldev-report");
+    const revokeObjectUrlSpy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => undefined);
+
+    const downloadButton = screen.getByRole("button", {
+      name: /download report \(\.md\)/i,
+    });
+    fireEvent.click(downloadButton);
+
+    expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectUrlSpy).toHaveBeenCalledWith("blob:sentineldev-report");
   });
 
   it("shows a validation alert when submitting empty inputs", async () => {

@@ -7,10 +7,12 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileCode2,
   ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { formatAuditReportMarkdown } from "@/lib/report";
 import type {
   AccessibilityIssue,
   AuditResponse,
@@ -77,6 +79,23 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
     }
   }
 
+  function handleDownloadReport() {
+    if (!result) {
+      return;
+    }
+
+    const markdown = formatAuditReportMarkdown(result);
+    const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = "sentineldev-audit-report.md";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+  }
+
   return (
     <section
       aria-labelledby="audit-results-heading"
@@ -92,15 +111,25 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
           Audit Results
         </h2>
         {result ? (
-          <div
-            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-sm font-semibold ${getScoreBadgeClass(
-              result.overallScore
-            )}`}
-          >
-            <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            <span>
-              Score: {result.overallScore} / 100 ({getScoreLabel(result.overallScore)})
-            </span>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div
+              className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-1 text-sm font-semibold ${getScoreBadgeClass(
+                result.overallScore
+              )}`}
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              <span>
+                Score: {result.overallScore} / 100 ({getScoreLabel(result.overallScore)})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDownloadReport}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              Download Report (.md)
+            </button>
           </div>
         ) : null}
       </div>

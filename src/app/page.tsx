@@ -4,6 +4,13 @@ import { SentinelWorkbench } from "@/components/SentinelWorkbench";
 export default function Home() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-sky-600 focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white focus:outline-2 focus:outline-offset-2 focus:outline-sky-300"
+      >
+        Skip to main content
+      </a>
+
       <header className="border-b border-slate-800 bg-slate-900/90">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
@@ -28,7 +35,7 @@ export default function Home() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="mx-auto max-w-7xl px-4 py-8 focus:outline-none sm:px-6 lg:px-8"
+        className="mx-auto max-w-7xl px-4 py-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 sm:px-6 lg:px-8"
       >
         <SentinelWorkbench />
       </main>

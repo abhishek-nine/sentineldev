@@ -19,6 +19,10 @@ vi.mock("@google/genai", async (importOriginal) => {
 
 import { POST } from "@/app/api/audit/route";
 import { analyzeCodeWithGemini, GeminiAuditError } from "@/lib/gemini";
+import {
+  DEFAULT_RATE_LIMIT_MAX_REQUESTS,
+  resetAuditRateLimit,
+} from "@/lib/rate-limit";
 
 const VALID_AUDIT_PAYLOAD = {
   summary: "Solid implementation with one minor hardening suggestion.",
@@ -54,6 +58,7 @@ describe("POST /api/audit", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAuditRateLimit();
     process.env.GEMINI_API_KEY = "test-gemini-api-key";
     process.env.GEMINI_MODEL = "gemini-3.8-flash";
   });
@@ -257,5 +262,39 @@ describe("POST /api/audit", () => {
         timeoutMs: 15,
       })
     ).rejects.toThrowError(GeminiAuditError);
+  });
+
+  it("returns 429 when an IP exceeds the per-minute rate limit", async () => {
+    for (let i = 0; i < DEFAULT_RATE_LIMIT_MAX_REQUESTS; i++) {
+      const response = await POST(
+        new Request("http://localhost:3000/api/audit", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-forwarded-for": "203.0.113.99",
+          },
+          body: "{bad-json",
+        })
+      );
+      expect(response.status).toBe(400);
+    }
+
+    const blockedResponse = await POST(
+      new Request("http://localhost:3000/api/audit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-forwarded-for": "203.0.113.99",
+        },
+        body: JSON.stringify({
+          code: "export const ok = true;",
+        }),
+      })
+    );
+
+    expect(blockedResponse.status).toBe(429);
+    expect(blockedResponse.headers.get("Retry-After")).toBeTruthy();
+    const json = (await blockedResponse.json()) as { error: string };
+    expect(json.error).toMatch(/rate limit exceeded/i);
   });
 });

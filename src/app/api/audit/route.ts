@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { analyzeCodeWithGemini, GeminiAuditError } from "@/lib/gemini";
+import { checkAuditRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   AuditRequestSchema,
   MAX_CODE_LENGTH,
@@ -95,6 +96,24 @@ async function fetchSafeGithubCode(githubUrl: string): Promise<string> {
  * and returns a structured Gemini security/accessibility/test audit.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const rateLimit = checkAuditRateLimit(getClientIp(request));
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      {
+        error:
+          "Rate limit exceeded. Maximum 20 audit requests per minute allowed.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateLimit.retryAfterSeconds),
+          "X-RateLimit-Limit": String(rateLimit.limit),
+          "X-RateLimit-Remaining": String(rateLimit.remaining),
+        },
+      }
+    );
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await request.json();
