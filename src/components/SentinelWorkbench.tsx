@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { AuditForm, type AuditInputMode } from "@/components/AuditForm";
 import { AuditResults } from "@/components/AuditResults";
 import {
@@ -43,11 +43,12 @@ function buildRawGithubFileUrl(
 /**
  * Interactive SentinelDev workbench coordinating the segmented input panel,
  * GitHub repository file browser, client-side Zod validation, `/api/audit`
- * calls, and tabbed results.
+ * calls, responsive auto-scroll, and tabbed results.
  */
 export function SentinelWorkbench() {
   const [inputMode, setInputMode] = useState<AuditInputMode>("code");
   const [code, setCode] = useState("");
+  const [submittedCode, setSubmittedCode] = useState("");
   const [githubUrl, setGithubUrl] = useState("");
   const [repoContext, setRepoContext] = useState<GithubFilesResponse | null>(
     null
@@ -61,6 +62,26 @@ export function SentinelWorkbench() {
   const [validationError, setValidationError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
   const [result, setResult] = useState<AuditResponse | null>(null);
+
+  const submitButtonRef = useRef<HTMLButtonElement | null>(null);
+  const resultsContainerRef = useRef<HTMLDivElement | null>(null);
+
+  function scrollToResultsOnCompactScreens() {
+    if (typeof window === "undefined" || window.innerWidth >= 1024) {
+      return;
+    }
+    const container = resultsContainerRef.current;
+    if (!container || typeof container.scrollIntoView !== "function") {
+      return;
+    }
+    const prefersReducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container.scrollIntoView({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  }
 
   function handleInputModeChange(mode: AuditInputMode) {
     setInputMode(mode);
@@ -84,6 +105,14 @@ export function SentinelWorkbench() {
     if (validationError) {
       setValidationError(null);
     }
+  }
+
+  function handleDropCodeFile(content: string, filename: string) {
+    setInputMode("code");
+    setCode(content);
+    setLanguage(inferLanguageFromFilename(filename));
+    setValidationError(null);
+    setApiError(null);
   }
 
   async function handleFetchRepoFiles() {
@@ -162,6 +191,11 @@ export function SentinelWorkbench() {
     setApiError(null);
   }
 
+  function handleTrySampleFromEmptyState() {
+    handleLoadSample();
+    submitButtonRef.current?.focus();
+  }
+
   function handleClear() {
     if (inputMode === "code") {
       setCode("");
@@ -174,8 +208,7 @@ export function SentinelWorkbench() {
     setApiError(null);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function runAudit() {
     setValidationError(null);
     setApiError(null);
 
@@ -215,6 +248,7 @@ export function SentinelWorkbench() {
       return;
     }
 
+    setSubmittedCode(inputMode === "code" ? code : "");
     setIsLoading(true);
     try {
       const response = await fetch("/api/audit", {
@@ -244,6 +278,7 @@ export function SentinelWorkbench() {
       }
 
       setResult(validatedResponse.data);
+      scrollToResultsOnCompactScreens();
     } catch {
       setApiError("Network error while contacting the audit service.");
       setResult(null);
@@ -252,9 +287,14 @@ export function SentinelWorkbench() {
     }
   }
 
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void runAudit();
+  }
+
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-      <div className="lg:col-span-5">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+      <div className="min-w-0 lg:col-span-5">
         <AuditForm
           inputMode={inputMode}
           code={code}
@@ -266,11 +306,14 @@ export function SentinelWorkbench() {
           testFramework={testFramework}
           isLoading={isLoading}
           validationError={validationError}
+          submitButtonRef={submitButtonRef}
           onInputModeChange={handleInputModeChange}
           onCodeChange={(value) => {
             setCode(value);
             if (validationError) setValidationError(null);
           }}
+          onDropCodeFile={handleDropCodeFile}
+          onDropError={(message) => setValidationError(message)}
           onGithubUrlChange={handleGithubUrlChange}
           onFetchRepoFiles={handleFetchRepoFiles}
           onSelectRepoFile={handleSelectRepoFile}
@@ -283,8 +326,15 @@ export function SentinelWorkbench() {
         />
       </div>
 
-      <div className="lg:col-span-7">
-        <AuditResults result={result} isLoading={isLoading} error={apiError} />
+      <div ref={resultsContainerRef} className="min-w-0 lg:col-span-7">
+        <AuditResults
+          result={result}
+          submittedCode={submittedCode}
+          isLoading={isLoading}
+          error={apiError}
+          onTrySample={handleTrySampleFromEmptyState}
+          onRetry={() => void runAudit()}
+        />
       </div>
     </div>
   );

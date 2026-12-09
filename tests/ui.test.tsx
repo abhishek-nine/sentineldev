@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import Home from "@/app/page";
 import { formatAuditReportMarkdown } from "@/lib/report";
 import { VULNERABLE_SAMPLE_CODE } from "@/lib/sample-code";
@@ -15,7 +21,7 @@ const MOCK_AUDIT_RESULT = {
       line: 14,
       title: "DOM-Based Cross-Site Scripting (XSS)",
       description:
-        "Untrusted URL parameters and rawBio are injected via innerHTML.",
+        "Untrusted URL parameters and rawBio are concatenated directly into innerHTML without escaping or sanitization, which allows attackers to execute arbitrary JavaScript in the victim's browser session.",
       fix: "Use textContent or sanitize HTML before inserting into the DOM.",
     },
   ],
@@ -42,7 +48,7 @@ describe("SentinelDev UI", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders accessible controls, capability pills, segmented input toggle, and polite results region", () => {
+  it("renders accessible controls, honest pills, segmented toggle, and empty-state onboarding", () => {
     render(<Home />);
 
     expect(
@@ -51,13 +57,15 @@ describe("SentinelDev UI", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "SentinelDev" })
     ).toBeInTheDocument();
-    expect(screen.getByText("OWASP Security")).toBeInTheDocument();
-    expect(screen.getByText("WCAG 2.1 AA")).toBeInTheDocument();
-    expect(screen.getByText("Auto-Patched & Tested")).toBeInTheDocument();
+    expect(screen.getByText("AI-Assisted Security")).toBeInTheDocument();
+    expect(screen.getByText("WCAG 2.1 AA Checks")).toBeInTheDocument();
+    expect(screen.getByText("Patched Code & Tests")).toBeInTheDocument();
 
     // Default mode is Paste Code
     expect(screen.getByLabelText(/code snippet/i)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/github repo or raw url/i)).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText(/github repo or raw url/i)
+    ).not.toBeInTheDocument();
 
     // Switch to GitHub Repo mode
     fireEvent.click(screen.getByRole("button", { name: /github repo/i }));
@@ -87,34 +95,37 @@ describe("SentinelDev UI", () => {
     const resultsSection = resultsHeading.closest("section");
     expect(resultsSection).toHaveAttribute("aria-live", "polite");
     expect(
-      screen.getByText(/run an audit in three quick steps/i)
+      screen.getByText(/audit your code in seconds/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /try the sample/i })
     ).toBeInTheDocument();
   });
 
-  it("populates and clears the code textarea using toolbar buttons", () => {
+  it("loads sample via Try the sample, focuses Audit Code, and supports Clear & counter thresholds", () => {
     render(<Home />);
 
     const textarea = screen.getByLabelText(
       /code snippet/i
     ) as HTMLTextAreaElement;
-    const languageSelect = screen.getByLabelText(
-      /language/i
-    ) as HTMLSelectElement;
+    const auditButton = screen.getByRole("button", { name: /audit code/i });
 
-    expect(textarea.value).toBe("");
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /load vulnerable sample/i })
-    );
-
+    fireEvent.click(screen.getByRole("button", { name: /try the sample/i }));
     expect(textarea.value).toBe(VULNERABLE_SAMPLE_CODE);
-    expect(languageSelect.value).toBe("html");
+    expect(document.activeElement).toBe(auditButton);
+
+    // Near limit amber state (>= 13,000) and over limit red state (> 15,000)
+    fireEvent.change(textarea, { target: { value: "a".repeat(13_500) } });
+    expect(screen.getByText(/13,500 \/ 15,000/)).toHaveClass("text-amber-300");
+
+    fireEvent.change(textarea, { target: { value: "a".repeat(15_100) } });
+    expect(screen.getByText(/15,100 \/ 15,000/)).toHaveClass("text-rose-300");
 
     fireEvent.click(screen.getByRole("button", { name: /clear/i }));
     expect(textarea.value).toBe("");
   });
 
-  it("submits code, switches accessible result tabs, copies patched code & tests, and downloads report", async () => {
+  it("submits code, filters by severity, switches 4 tabs, toggles before/after, and exports report", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(
       new Response(JSON.stringify(MOCK_AUDIT_RESULT), {
         status: 200,
@@ -144,29 +155,56 @@ describe("SentinelDev UI", () => {
       "/api/audit",
       expect.objectContaining({ method: "POST" })
     );
-    expect(screen.getByText("1 Security")).toBeInTheDocument();
-    expect(screen.getByText("1 Accessibility")).toBeInTheDocument();
     expect(screen.getByText(MOCK_AUDIT_RESULT.summary)).toBeInTheDocument();
 
-    // Findings tab active by default
-    const findingsTab = screen.getByRole("tab", { name: "Findings" });
+    // 4 accessible tabs
+    const securityTab = screen.getByRole("tab", { name: "Security (1)" });
+    const a11yTab = screen.getByRole("tab", { name: "Accessibility (1)" });
     const patchedTab = screen.getByRole("tab", { name: "Patched Code" });
-    const testsTab = screen.getByRole("tab", { name: "Unit Tests" });
+    const testsTab = screen.getByRole("tab", { name: "Tests" });
 
-    expect(findingsTab).toHaveAttribute("aria-selected", "true");
+    expect(securityTab).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByText("DOM-Based Cross-Site Scripting (XSS)")
     ).toBeInTheDocument();
     expect(screen.getByText("CWE-79")).toBeInTheDocument();
     expect(screen.getByText("Line 14")).toBeInTheDocument();
+
+    // Collapsible long description
+    const showMoreBtn = screen.getByRole("button", { name: "Show more" });
+    fireEvent.click(showMoreBtn);
+    expect(screen.getByRole("button", { name: "Show less" })).toBeInTheDocument();
+
+    // Severity filter chips
+    const highChip = screen.getByRole("button", { name: /high: 1/i });
+    fireEvent.click(highChip);
+    expect(
+      screen.getByText(/no high security issues found/i)
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /show all/i }));
+    expect(
+      screen.getByText("DOM-Based Cross-Site Scripting (XSS)")
+    ).toBeInTheDocument();
+
+    // Keyboard ArrowRight switches to Accessibility tab
+    fireEvent.keyDown(securityTab, { key: "ArrowRight" });
+    expect(a11yTab).toHaveAttribute("aria-selected", "true");
     expect(
       screen.getByText("WCAG 4.1.2 Name, Role, Value")
     ).toBeInTheDocument();
 
-    // Keyboard ArrowRight switches to Patched Code tab
-    fireEvent.keyDown(findingsTab, { key: "ArrowRight" });
+    // ArrowRight again switches to Patched Code tab with Before/After toggle
+    fireEvent.keyDown(a11yTab, { key: "ArrowRight" });
     expect(patchedTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText(MOCK_AUDIT_RESULT.patchedCode)).toBeInTheDocument();
+
+    const patchedPanel = screen.getByRole("tabpanel");
+    fireEvent.click(screen.getByRole("button", { name: /before \(original\)/i }));
+    expect(within(patchedPanel).getByText(/renderUserBio/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /after \(patched\)/i }));
+    expect(
+      within(patchedPanel).getByText(MOCK_AUDIT_RESULT.patchedCode)
+    ).toBeInTheDocument();
 
     const copyPatchedButton = screen.getByRole("button", {
       name: "Copy patched code",
@@ -178,7 +216,7 @@ describe("SentinelDev UI", () => {
       expect(copyPatchedButton).toHaveTextContent("Copied!");
     });
 
-    // Click Unit Tests tab
+    // Click Tests tab
     fireEvent.click(testsTab);
     expect(testsTab).toHaveAttribute("aria-selected", "true");
     expect(
@@ -208,7 +246,7 @@ describe("SentinelDev UI", () => {
       .mockImplementation(() => undefined);
 
     fireEvent.click(
-      screen.getByRole("button", { name: /download report \(\.md\)/i })
+      screen.getByRole("button", { name: /export markdown report/i })
     );
 
     expect(createObjectUrlSpy).toHaveBeenCalledTimes(1);
@@ -221,15 +259,44 @@ describe("SentinelDev UI", () => {
     expect(reportMarkdown).toContain(MOCK_AUDIT_RESULT.patchedCode);
   });
 
-  it("shows a validation alert when submitting empty inputs", async () => {
+  it("shows inline validation error and supports Retry on API failures", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: "Temporary server error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(MOCK_AUDIT_RESULT), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", fetchMock);
+
     render(<Home />);
 
     fireEvent.click(screen.getByRole("button", { name: /audit code/i }));
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(
+    const inlineAlert = await screen.findByRole("alert");
+    expect(inlineAlert).toHaveTextContent(
       /provide either a code snippet or a raw github url/i
     );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /load vulnerable sample/i })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /audit code/i }));
+
+    const retryButton = await screen.findByRole("button", { name: /retry/i });
+    expect(screen.getByText("Temporary server error")).toBeInTheDocument();
+
+    fireEvent.click(retryButton);
+    await waitFor(() => {
+      expect(screen.getByText(/score: 42 \/ 100/i)).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("fetches GitHub repo files, auto-detects language, and audits the selected file", async () => {

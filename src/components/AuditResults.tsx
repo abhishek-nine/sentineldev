@@ -1,16 +1,20 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
   Accessibility,
+  AlertCircle,
   AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
   Download,
   FileCode2,
+  Info,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Wrench,
 } from "lucide-react";
 import { formatAuditReportMarkdown } from "@/lib/report";
@@ -22,30 +26,54 @@ import type {
 
 export interface AuditResultsProps {
   result: AuditResponse | null;
+  submittedCode: string;
   isLoading: boolean;
   error: string | null;
+  onTrySample: () => void;
+  onRetry: () => void;
 }
 
-type ResultsTabId = "findings" | "patched" | "tests";
+type ResultsTabId = "security" | "accessibility" | "patched" | "tests";
+type SeverityLevel = "critical" | "high" | "medium" | "low";
 
-const RESULT_TABS: ReadonlyArray<{ id: ResultsTabId; label: string }> = [
-  { id: "findings", label: "Findings" },
-  { id: "patched", label: "Patched Code" },
-  { id: "tests", label: "Unit Tests" },
+const LOADING_STEPS = [
+  "Scanning for security issues...",
+  "Checking accessibility...",
+  "Generating fixes and tests...",
+] as const;
+
+const SEVERITY_ORDER: readonly SeverityLevel[] = [
+  "critical",
+  "high",
+  "medium",
+  "low",
 ];
 
-const SECURITY_SEVERITY_STYLES: Record<SecurityIssue["severity"], string> = {
+const SEVERITY_STYLES: Record<SeverityLevel, string> = {
   critical: "border-rose-400/70 bg-rose-950/70 text-rose-100",
   high: "border-orange-400/70 bg-orange-950/70 text-orange-100",
   medium: "border-amber-400/70 bg-amber-950/70 text-amber-100",
   low: "border-sky-400/70 bg-sky-950/70 text-sky-100",
 };
 
-const A11Y_SEVERITY_STYLES: Record<AccessibilityIssue["severity"], string> = {
-  high: "border-orange-400/70 bg-orange-950/70 text-orange-100",
-  medium: "border-amber-400/70 bg-amber-950/70 text-amber-100",
-  low: "border-sky-400/70 bg-sky-950/70 text-sky-100",
-};
+function SeverityIcon({ severity }: { severity: SeverityLevel }) {
+  if (severity === "critical") {
+    return <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />;
+  }
+  if (severity === "high") {
+    return <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />;
+  }
+  if (severity === "medium") {
+    return <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />;
+  }
+  return <Info className="h-3.5 w-3.5" aria-hidden="true" />;
+}
+
+function getScoreStrokeClass(score: number): string {
+  if (score >= 85) return "text-emerald-400";
+  if (score >= 60) return "text-amber-400";
+  return "text-rose-400";
+}
 
 function getScoreBadgeClass(score: number): string {
   if (score >= 85) {
@@ -58,32 +86,75 @@ function getScoreBadgeClass(score: number): string {
 }
 
 function getScoreLabel(score: number): string {
-  if (score >= 85) {
-    return "Strong";
-  }
-  if (score >= 60) {
-    return "Needs Hardening";
-  }
+  if (score >= 85) return "Strong";
+  if (score >= 60) return "Needs Hardening";
   return "Critical Risk";
 }
 
+function CollapsibleText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > 160;
+
+  return (
+    <div className="mt-2">
+      <p className="text-sm leading-relaxed text-slate-200">
+        {isLong && !expanded ? `${text.slice(0, 160).trimEnd()}...` : text}
+      </p>
+      {isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="mt-1 inline-flex min-h-8 items-center text-xs font-semibold text-blue-300 hover:text-blue-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+        >
+          {expanded ? "Show less" : "Show more"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
- * Interactive results dashboard with empty onboarding steps, skeleton loader,
- * summary header, accessible tablist (Findings / Patched Code / Unit Tests),
- * and Markdown report export.
+ * Interactive audit results dashboard featuring an onboarding empty state,
+ * cycling progress loader, circular score ring, severity filter chips,
+ * accessible 4-tab view, before/after code toggle, and Markdown export.
  */
-export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
-  const [activeTab, setActiveTab] = useState<ResultsTabId>("findings");
-  const [copiedTarget, setCopiedTarget] = useState<"tests" | "patched" | null>(
+export function AuditResults({
+  result,
+  submittedCode,
+  isLoading,
+  error,
+  onTrySample,
+  onRetry,
+}: AuditResultsProps) {
+  const [activeTab, setActiveTab] = useState<ResultsTabId>("security");
+  const [severityFilter, setSeverityFilter] = useState<SeverityLevel | null>(
     null
   );
+  const [codeDiffView, setCodeDiffView] = useState<"after" | "before">("after");
+  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const [loadingStepIndex, setLoadingStepIndex] = useState(0);
+
   const tabRefs = useRef<Record<ResultsTabId, HTMLButtonElement | null>>({
-    findings: null,
+    security: null,
+    accessibility: null,
     patched: null,
     tests: null,
   });
 
-  async function handleCopyText(text: string, target: "tests" | "patched") {
+  useEffect(() => {
+    if (!isLoading) {
+      setLoadingStepIndex(0);
+      return;
+    }
+
+    const timer = setInterval(() => {
+      setLoadingStepIndex((prev) => (prev + 1) % LOADING_STEPS.length);
+    }, 1800);
+
+    return () => clearInterval(timer);
+  }, [isLoading]);
+
+  async function handleCopyText(text: string, target: string) {
     if (!text) {
       return;
     }
@@ -116,24 +187,41 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
     URL.revokeObjectURL(objectUrl);
   }
 
+  const tabs: ReadonlyArray<{ id: ResultsTabId; label: string }> = [
+    {
+      id: "security",
+      label: result
+        ? `Security (${result.securityIssues.length})`
+        : "Security",
+    },
+    {
+      id: "accessibility",
+      label: result
+        ? `Accessibility (${result.accessibilityIssues.length})`
+        : "Accessibility",
+    },
+    { id: "patched", label: "Patched Code" },
+    { id: "tests", label: "Tests" },
+  ];
+
   function handleTabKeyDown(
     event: KeyboardEvent<HTMLButtonElement>,
     currentIndex: number
   ) {
     let nextIndex: number | null = null;
     if (event.key === "ArrowRight") {
-      nextIndex = (currentIndex + 1) % RESULT_TABS.length;
+      nextIndex = (currentIndex + 1) % tabs.length;
     } else if (event.key === "ArrowLeft") {
-      nextIndex = (currentIndex - 1 + RESULT_TABS.length) % RESULT_TABS.length;
+      nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
     } else if (event.key === "Home") {
       nextIndex = 0;
     } else if (event.key === "End") {
-      nextIndex = RESULT_TABS.length - 1;
+      nextIndex = tabs.length - 1;
     }
 
     if (nextIndex !== null) {
       event.preventDefault();
-      const nextTab = RESULT_TABS[nextIndex];
+      const nextTab = tabs[nextIndex];
       if (nextTab) {
         setActiveTab(nextTab.id);
         tabRefs.current[nextTab.id]?.focus();
@@ -141,14 +229,50 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
     }
   }
 
+  const severityCounts: Record<SeverityLevel, number> = {
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+  };
+
+  if (result) {
+    for (const issue of result.securityIssues) {
+      severityCounts[issue.severity] += 1;
+    }
+    for (const issue of result.accessibilityIssues) {
+      severityCounts[issue.severity] += 1;
+    }
+  }
+
+  const filteredSecurityIssues: SecurityIssue[] = result
+    ? result.securityIssues.filter(
+        (issue) => !severityFilter || issue.severity === severityFilter
+      )
+    : [];
+
+  const filteredAccessibilityIssues: AccessibilityIssue[] = result
+    ? result.accessibilityIssues.filter(
+        (issue) => !severityFilter || issue.severity === severityFilter
+      )
+    : [];
+
+  const clampedScore = result
+    ? Math.max(0, Math.min(100, result.overallScore))
+    : 0;
+  const ringRadius = 26;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDashOffset =
+    ringCircumference - (clampedScore / 100) * ringCircumference;
+
   return (
     <section
       aria-labelledby="audit-results-heading"
       aria-live="polite"
       aria-busy={isLoading}
-      className="rounded-xl border border-slate-800 bg-slate-900/70 p-5 shadow-xl backdrop-blur"
+      className="rounded-xl border border-slate-800 bg-slate-900/80 p-4 shadow-lg sm:p-6"
     >
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2
           id="audit-results-heading"
           className="text-sm font-semibold uppercase tracking-wider text-slate-200"
@@ -157,117 +281,228 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
         </h2>
 
         {result && !isLoading ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${getScoreBadgeClass(
-                result.overallScore
-              )}`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>
-                Score: {result.overallScore} / 100 (
-                {getScoreLabel(result.overallScore)})
-              </span>
-            </div>
-            <span className="rounded-full border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-medium text-slate-200">
-              {result.securityIssues.length} Security
-            </span>
-            <span className="rounded-full border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-medium text-slate-200">
-              {result.accessibilityIssues.length} Accessibility
-            </span>
-            <button
-              type="button"
-              onClick={handleDownloadReport}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-            >
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              Download Report (.md)
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleDownloadReport}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-100 transition-colors duration-150 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export Markdown report
+          </button>
         ) : null}
       </div>
 
       {error ? (
         <div
           role="alert"
-          className="flex items-start gap-3 rounded-lg border border-rose-500/70 bg-rose-950/60 p-4 text-sm text-rose-100"
+          className="flex flex-col gap-3 rounded-xl border border-rose-500/70 bg-rose-950/60 p-4 text-sm text-rose-100 sm:flex-row sm:items-center sm:justify-between"
         >
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-rose-300"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="font-semibold">Audit failed</p>
-            <p className="mt-1 text-rose-200">{error}</p>
+          <div className="flex items-start gap-3">
+            <AlertTriangle
+              className="mt-0.5 h-5 w-5 shrink-0 text-rose-300"
+              aria-hidden="true"
+            />
+            <div>
+              <p className="font-semibold">Audit could not be completed</p>
+              <p className="mt-1 text-rose-200">{error}</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={onRetry}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-400/60 bg-rose-900/70 px-3.5 py-2 text-xs font-semibold text-white transition-colors duration-150 hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Retry
+          </button>
         </div>
       ) : null}
 
       {isLoading ? (
-        <div className="space-y-4 rounded-lg border border-slate-800 bg-slate-950/70 p-6">
-          <p className="text-sm font-medium text-sky-200">
-            Scanning security, WCAG AA accessibility, and generating unit
-            tests...
+        <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-950/80 p-6">
+          <p
+            aria-live="polite"
+            className="text-sm font-medium text-blue-200"
+          >
+            {LOADING_STEPS[loadingStepIndex]}
           </p>
           <div className="space-y-3" aria-hidden="true">
-            <div className="h-4 w-2/3 animate-pulse rounded bg-slate-800" />
-            <div className="h-24 w-full animate-pulse rounded bg-slate-800" />
-            <div className="h-24 w-full animate-pulse rounded bg-slate-800" />
+            <div className="h-14 w-full animate-pulse rounded-lg bg-slate-800/90" />
+            <div className="h-24 w-full animate-pulse rounded-lg bg-slate-800/90" />
+            <div className="h-24 w-full animate-pulse rounded-lg bg-slate-800/90" />
           </div>
         </div>
       ) : null}
 
       {!isLoading && !error && !result ? (
-        <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/60 p-6">
-          <div className="flex items-center gap-2.5 text-slate-100">
-            <ShieldCheck className="h-5 w-5 text-sky-400" aria-hidden="true" />
-            <p className="text-sm font-semibold">
-              Run an audit in three quick steps
-            </p>
+        <div className="flex flex-col items-center rounded-xl border border-dashed border-slate-800 bg-slate-950/60 px-6 py-8 text-center">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-blue-500/30 bg-blue-500/10 text-blue-300">
+            <ShieldCheck className="h-7 w-7" aria-hidden="true" />
           </div>
-          <ol className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <li className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5">
-              <span className="text-xs font-semibold text-sky-300">
-                1. Provide Code
+          <h3 className="mt-4 text-base font-semibold text-slate-100">
+            Audit your code in seconds
+          </h3>
+          <p className="mt-1 max-w-md text-sm text-slate-300">
+            Catch vulnerabilities, verify WCAG 2.1 AA accessibility, and generate
+            ready-to-run unit tests.
+          </p>
+
+          <ol className="mt-6 w-full max-w-md space-y-2.5 text-left">
+            <li className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-xs font-semibold text-blue-300">
+                1
               </span>
-              <p className="mt-1 text-xs text-slate-300">
-                Paste a snippet, link raw GitHub code, or load the sample.
-              </p>
+              <div>
+                <p className="text-sm font-medium text-slate-100">
+                  Paste code or import a GitHub repo
+                </p>
+                <p className="text-xs text-slate-300">
+                  Supports TypeScript, JavaScript, Python, and HTML.
+                </p>
+              </div>
             </li>
-            <li className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5">
-              <span className="text-xs font-semibold text-sky-300">
-                2. Click Audit Code
+            <li className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-xs font-semibold text-blue-300">
+                2
               </span>
-              <p className="mt-1 text-xs text-slate-300">
-                Inspect OWASP risks, CWE IDs, and WCAG 2.1 AA findings.
-              </p>
+              <div>
+                <p className="text-sm font-medium text-slate-100">
+                  Run the AI audit
+                </p>
+                <p className="text-xs text-slate-300">
+                  Inspect CWE findings, WCAG rules, and severity filters.
+                </p>
+              </div>
             </li>
-            <li className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5">
-              <span className="text-xs font-semibold text-sky-300">
-                3. Ship Fixes &amp; Tests
+            <li className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-900/70 p-3">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-xs font-semibold text-blue-300">
+                3
               </span>
-              <p className="mt-1 text-xs text-slate-300">
-                Copy patched code, unit tests, or export a Markdown report.
-              </p>
+              <div>
+                <p className="text-sm font-medium text-slate-100">
+                  Copy patched code &amp; unit tests
+                </p>
+                <p className="text-xs text-slate-300">
+                  Compare before/after fixes and export a Markdown report.
+                </p>
+              </div>
             </li>
           </ol>
+
+          <button
+            type="button"
+            onClick={onTrySample}
+            className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300"
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            Try the sample
+          </button>
         </div>
       ) : null}
 
       {!isLoading && result ? (
         <div className="space-y-4">
-          <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5">
-            <p className="max-w-[80ch] text-sm leading-relaxed text-slate-100">
+          <div className="flex flex-col gap-4 rounded-xl border border-slate-800 bg-slate-950/80 p-4 sm:flex-row sm:items-center">
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="relative flex h-16 w-16 items-center justify-center">
+                <svg
+                  className="-rotate-90 h-16 w-16"
+                  viewBox="0 0 64 64"
+                  aria-hidden="true"
+                >
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="6"
+                    className="text-slate-800"
+                  />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r={ringRadius}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="6"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringDashOffset}
+                    className={getScoreStrokeClass(clampedScore)}
+                  />
+                </svg>
+                <span className="absolute text-sm font-bold tabular-nums text-slate-100">
+                  {clampedScore}
+                </span>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-slate-300">
+                  Score: {clampedScore} / 100
+                </p>
+                <span
+                  className={`mt-1 inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${getScoreBadgeClass(
+                    clampedScore
+                  )}`}
+                >
+                  {getScoreLabel(clampedScore)}
+                </span>
+              </div>
+            </div>
+
+            <p className="max-w-[72ch] text-sm leading-relaxed text-slate-200">
               {result.summary}
             </p>
           </div>
 
           <div
+            role="group"
+            aria-label="Filter findings by severity"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {SEVERITY_ORDER.map((severity) => {
+              const isSelected = severityFilter === severity;
+              const count = severityCounts[severity];
+              return (
+                <button
+                  key={severity}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() =>
+                    setSeverityFilter((prev) =>
+                      prev === severity ? null : severity
+                    )
+                  }
+                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold capitalize transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                    isSelected
+                      ? SEVERITY_STYLES[severity]
+                      : "border-slate-800 bg-slate-950 text-slate-200 hover:bg-slate-800"
+                  }`}
+                >
+                  <SeverityIcon severity={severity} />
+                  <span>
+                    {severity}: {count}
+                  </span>
+                </button>
+              );
+            })}
+            {severityFilter ? (
+              <button
+                type="button"
+                onClick={() => setSeverityFilter(null)}
+                className="inline-flex min-h-11 items-center rounded-lg px-2.5 py-1.5 text-xs font-medium text-blue-300 hover:text-blue-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+              >
+                Show all
+              </button>
+            ) : null}
+          </div>
+
+          <div
             role="tablist"
             aria-label="Audit result views"
-            className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-3"
+            className="flex flex-wrap gap-2 border-b border-slate-800 pb-3"
           >
-            {RESULT_TABS.map((tab, index) => {
+            {tabs.map((tab, index) => {
               const isSelected = activeTab === tab.id;
               return (
                 <button
@@ -283,10 +518,10 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
                   tabIndex={isSelected ? 0 : -1}
                   onClick={() => setActiveTab(tab.id)}
                   onKeyDown={(event) => handleTabKeyDown(event, index)}
-                  className={`min-h-10 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 ${
+                  className={`min-h-11 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
                     isSelected
-                      ? "border border-sky-400/50 bg-sky-500/15 text-sky-200"
-                      : "border border-slate-800 bg-slate-950/70 text-slate-300 hover:bg-slate-800 hover:text-slate-100"
+                      ? "border border-blue-500/60 bg-blue-600/20 text-blue-200"
+                      : "border border-slate-800 bg-slate-950 text-slate-300 hover:bg-slate-800 hover:text-white"
                   }`}
                 >
                   {tab.label}
@@ -295,43 +530,38 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
             })}
           </div>
 
-          {activeTab === "findings" ? (
+          {activeTab === "security" ? (
             <div
-              id="panel-findings"
+              id="panel-security"
               role="tabpanel"
-              aria-labelledby="tab-findings"
-              className="space-y-5"
+              aria-labelledby="tab-security"
             >
-              <div>
-                <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <ShieldAlert
-                    className="h-4 w-4 text-rose-300"
+              {filteredSecurityIssues.length === 0 ? (
+                <p className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-100">
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0"
                     aria-hidden="true"
                   />
-                  Security Issues ({result.securityIssues.length})
-                </h3>
-                {result.securityIssues.length === 0 ? (
-                  <p className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-100">
-                    <CheckCircle2
-                      className="h-4 w-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    No security vulnerabilities detected.
-                  </p>
-                ) : (
-                  <ul className="space-y-2.5">
-                    {result.securityIssues.map((issue, index) => (
+                  {severityFilter
+                    ? `No ${severityFilter} security issues found.`
+                    : "No security vulnerabilities detected."}
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {filteredSecurityIssues.map((issue, index) => {
+                    const fixCopyId = `sec-fix-${index}`;
+                    return (
                       <li
                         key={`${issue.title}-${index}`}
-                        className="rounded-lg border border-slate-800 bg-slate-950/80 p-3.5"
+                        className="rounded-xl border border-slate-800 bg-slate-950/90 p-4"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-100">
+                          <h3 className="text-sm font-semibold text-slate-100">
                             {issue.title}
-                          </span>
+                          </h3>
                           <div className="flex flex-wrap items-center gap-2">
                             {issue.cweId ? (
-                              <span className="rounded border border-violet-400/60 bg-violet-950/70 px-2 py-0.5 text-xs font-semibold text-violet-100">
+                              <span className="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-200">
                                 {issue.cweId}
                               </span>
                             ) : null}
@@ -341,74 +571,130 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
                                 : "General"}
                             </span>
                             <span
-                              className={`rounded border px-2 py-0.5 text-xs font-semibold uppercase ${
-                                SECURITY_SEVERITY_STYLES[issue.severity]
+                              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold uppercase ${
+                                SEVERITY_STYLES[issue.severity]
                               }`}
                             >
+                              <SeverityIcon severity={issue.severity} />
                               {issue.severity}
                             </span>
                           </div>
                         </div>
-                        <p className="mt-2 text-sm text-slate-300">
-                          {issue.description}
-                        </p>
-                        <p className="mt-2 text-sm text-emerald-200">
-                          <span className="font-semibold">Fix:</span>{" "}
-                          {issue.fix}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
 
-              <div>
-                <h3 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-100">
-                  <Accessibility
-                    className="h-4 w-4 text-sky-300"
+                        <CollapsibleText text={issue.description} />
+
+                        <div className="mt-3 flex flex-col gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-3 sm:flex-row sm:items-start sm:justify-between">
+                          <p className="text-sm text-emerald-200">
+                            <span className="font-semibold">Fix:</span>{" "}
+                            {issue.fix}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(issue.fix, fixCopyId)}
+                            aria-label={`Copy fix for ${issue.title}`}
+                            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors duration-150 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                          >
+                            {copiedTarget === fixCopyId ? (
+                              <>
+                                <Check
+                                  className="h-3.5 w-3.5 text-emerald-300"
+                                  aria-hidden="true"
+                                />
+                                Copied!
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                Copy Fix
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : null}
+
+          {activeTab === "accessibility" ? (
+            <div
+              id="panel-accessibility"
+              role="tabpanel"
+              aria-labelledby="tab-accessibility"
+            >
+              {filteredAccessibilityIssues.length === 0 ? (
+                <p className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-100">
+                  <CheckCircle2
+                    className="h-4 w-4 shrink-0"
                     aria-hidden="true"
                   />
-                  Accessibility Issues ({result.accessibilityIssues.length})
-                </h3>
-                {result.accessibilityIssues.length === 0 ? (
-                  <p className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-100">
-                    <CheckCircle2
-                      className="h-4 w-4 shrink-0"
-                      aria-hidden="true"
-                    />
-                    No WCAG AA accessibility issues detected.
-                  </p>
-                ) : (
-                  <ul className="space-y-2.5">
-                    {result.accessibilityIssues.map((issue, index) => (
+                  {severityFilter
+                    ? `No ${severityFilter} accessibility issues found.`
+                    : "No WCAG AA accessibility issues detected."}
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {filteredAccessibilityIssues.map((issue, index) => {
+                    const fixCopyId = `a11y-fix-${index}`;
+                    return (
                       <li
                         key={`${issue.wcagRule}-${index}`}
-                        className="rounded-lg border border-slate-800 bg-slate-950/80 p-3.5"
+                        className="rounded-xl border border-slate-800 bg-slate-950/90 p-4"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-slate-100">
+                          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-100">
+                            <Accessibility
+                              className="h-4 w-4 text-blue-300"
+                              aria-hidden="true"
+                            />
                             {issue.wcagRule}
-                          </span>
+                          </h3>
                           <span
-                            className={`rounded border px-2 py-0.5 text-xs font-semibold uppercase ${
-                              A11Y_SEVERITY_STYLES[issue.severity]
+                            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold uppercase ${
+                              SEVERITY_STYLES[issue.severity]
                             }`}
                           >
+                            <SeverityIcon severity={issue.severity} />
                             {issue.severity}
                           </span>
                         </div>
-                        <p className="mt-2 text-sm text-slate-300">
-                          {issue.description}
-                        </p>
-                        <p className="mt-2 text-sm text-emerald-200">
-                          <span className="font-semibold">Fix:</span>{" "}
-                          {issue.fix}
-                        </p>
+
+                        <CollapsibleText text={issue.description} />
+
+                        <div className="mt-3 flex flex-col gap-2 rounded-lg border border-slate-800 bg-slate-900/70 p-3 sm:flex-row sm:items-start sm:justify-between">
+                          <p className="text-sm text-emerald-200">
+                            <span className="font-semibold">Fix:</span>{" "}
+                            {issue.fix}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyText(issue.fix, fixCopyId)}
+                            aria-label={`Copy fix for ${issue.wcagRule}`}
+                            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors duration-150 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                          >
+                            {copiedTarget === fixCopyId ? (
+                              <>
+                                <Check
+                                  className="h-3.5 w-3.5 text-emerald-300"
+                                  aria-hidden="true"
+                                />
+                                Copied!
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                                Copy Fix
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           ) : null}
 
@@ -418,7 +704,7 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
               role="tabpanel"
               aria-labelledby="tab-patched"
             >
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                   <Wrench
                     className="h-4 w-4 text-emerald-300"
@@ -426,40 +712,87 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
                   />
                   Fixed / Patched Code
                 </h3>
-                <button
-                  type="button"
-                  onClick={() => handleCopyText(result.patchedCode, "patched")}
-                  aria-label="Copy patched code"
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
-                >
-                  {copiedTarget === "patched" ? (
-                    <>
-                      <Check
-                        className="h-4 w-4 text-emerald-300"
-                        aria-hidden="true"
-                      />
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="h-4 w-4" aria-hidden="true" />
-                      Copy
-                    </>
-                  )}
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {submittedCode.trim().length > 0 ? (
+                    <div
+                      role="group"
+                      aria-label="Code comparison view"
+                      className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={codeDiffView === "after"}
+                        onClick={() => setCodeDiffView("after")}
+                        className={`min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                          codeDiffView === "after"
+                            ? "bg-blue-600 text-white"
+                            : "text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        After (Patched)
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={codeDiffView === "before"}
+                        onClick={() => setCodeDiffView("before")}
+                        className={`min-h-9 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                          codeDiffView === "before"
+                            ? "bg-blue-600 text-white"
+                            : "text-slate-300 hover:text-white"
+                        }`}
+                      >
+                        Before (Original)
+                      </button>
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyText(
+                        codeDiffView === "before" && submittedCode
+                          ? submittedCode
+                          : result.patchedCode,
+                        "patched"
+                      )
+                    }
+                    aria-label="Copy patched code"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors duration-150 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                  >
+                    {copiedTarget === "patched" ? (
+                      <>
+                        <Check
+                          className="h-4 w-4 text-emerald-300"
+                          aria-hidden="true"
+                        />
+                        Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
               <pre className="max-h-[420px] overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-100">
-                <code>{result.patchedCode}</code>
+                <code>
+                  {codeDiffView === "before" && submittedCode
+                    ? submittedCode
+                    : result.patchedCode}
+                </code>
               </pre>
             </div>
           ) : null}
 
           {activeTab === "tests" ? (
             <div id="panel-tests" role="tabpanel" aria-labelledby="tab-tests">
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                   <FileCode2
-                    className="h-4 w-4 text-indigo-300"
+                    className="h-4 w-4 text-blue-300"
                     aria-hidden="true"
                   />
                   Generated Unit Tests
@@ -474,7 +807,7 @@ export function AuditResults({ result, isLoading, error }: AuditResultsProps) {
                       handleCopyText(result.unitTests.code, "tests")
                     }
                     aria-label="Copy generated unit tests"
-                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-100 transition-colors duration-150 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
                   >
                     {copiedTarget === "tests" ? (
                       <>
